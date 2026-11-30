@@ -152,6 +152,10 @@ const settingsBody = z.object({
   loo_conditions: z.string().trim().min(5).max(4000).optional(),
   loo_signer_name: z.string().trim().min(2).max(120).optional(),
   loo_signer_title: z.string().trim().min(2).max(160).optional(),
+  loo_accepting: z.string().trim().min(20).max(6000).optional(),
+  loo_terms: z.string().trim().min(100).max(80000).optional(),
+  loo_instalments: z.object({ count: z.coerce.number().int().min(1).max(12), every_weeks: z.coerce.number().int().min(1).max(52) }).strict().optional(),
+  loo_campus_locations: z.record(z.string().max(100), z.string().max(300)).optional(),
   voe_template: z.string().trim().min(20).max(4000).optional(),
   letters_confirmed: z.boolean().optional(),
 }).strict();
@@ -171,7 +175,18 @@ const decisionBody = z.object({ decision: z.enum(["offer", "not_offered"]), reas
 const withdrawBody = z.object({ reason: z.string().trim().min(3, "Give a reason").max(1000) }).strict();
 
 const money = z.preprocess(blank, z.coerce.number().min(0).max(1000000).optional());
-const letterBody = z.object({ body: z.string().trim().min(20, "The letter is empty").max(10000), tuition_fee: money, material_fee: money, enrolment_fee: money }).strict();
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date");
+const smallInt = z.preprocess(blank, z.coerce.number().int().min(0).max(1000).optional());
+const letterDetails = z.object({
+  start_date: z.preprocess(blank, isoDate.optional()), end_date: z.preprocess(blank, isoDate.optional()),
+  total_weeks: smallInt, tuition_weeks: smallInt, holiday_weeks: smallInt, weekly_hours: smallInt,
+  study_mode: z.string().trim().max(200).optional(), study_location: z.string().trim().max(300).optional(), notes: z.string().trim().max(1500).optional(),
+}).strict();
+const scheduleRow = z.object({ due: z.preprocess(blank, isoDate.nullable().optional()), tuition: z.coerce.number().min(0).max(1000000), material: z.coerce.number().min(0).max(1000000) }).strict();
+const letterBody = z.object({
+  body: z.string().trim().min(20, "The letter is empty").max(10000), tuition_fee: money, material_fee: money, enrolment_fee: money,
+  details: letterDetails.optional(), schedule: z.array(scheduleRow).min(1, "Add at least one payment").max(12).optional(),
+}).strict();
 const paymentBody = z.object({ note: z.string().trim().max(500).optional() }).strict();
 const coeBody = z.object({
   coe_number: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{5,20}$/, "Enter the CoE number from PRISMS (letters and numbers only)"),

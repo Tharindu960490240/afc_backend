@@ -15,6 +15,7 @@ const storage = require("./fileStorage");
 const calendar = require("./calendarService");
 const email = require("./emailService");
 const pdf = require("./studentLetterPdf");
+const offerPdf = require("./studentOfferPdf");
 const main = require("./studentApplicationService");
 
 const S = APP_STATUS;
@@ -25,12 +26,67 @@ const longDate = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00Z`).toL
 const fill = (tpl, vars) => String(tpl).replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 const leftover = (text) => [...new Set((String(text).match(/\{\{[^}]*\}\}/g) || []))];
 
+const shortDate = (d, yearDigits = 4) => (d ? `${String(d).slice(8, 10)}/${String(d).slice(5, 7)}/${String(d).slice(0, 4).slice(-yearDigits)}` : "");
+const dollars = (n) => { const v = Number(n || 0); return `$${v.toLocaleString("en-AU", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`; };
+const addDays = (iso, n) => { const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const cents = (n) => Math.round(Number(n || 0) * 100);
+const tidy = (v) => (v === null || v === undefined ? "" : String(v));
+
+// Starting figures for a new draft: dates and weeks from the course, fees split into instalments. Everything can be edited on the draft.
+function defaultDetails(app, c, cfg) {
+  const d = app.data || {};
+  const start = app.commencement_date ? String(app.commencement_date).slice(0, 10) : "";
+  const weeks = (d.course || {}).elicos_weeks || c.duration_weeks || null;
+  return {
+    start_date: start, end_date: start && weeks ? addDays(start, weeks * 7 - 1) : "", total_weeks: weeks || "",
+    tuition_weeks: c.tuition_weeks || "", holiday_weeks: c.holiday_weeks || "", weekly_hours: c.weekly_hours || "", study_mode: c.study_mode || "",
+    study_location: ((cfg.loo_campus_locations || {})[app.campus_name]) || "", notes: "",
+  };
+}
+function defaultSchedule(start, weeks, fees, cfg) {
+  const inst = cfg.loo_instalments || { count: 5, every_weeks: 10 };
+  const count = weeks && weeks <= 25 ? 1 : Math.max(1, Number(inst.count) || 1);
+  const each = Math.floor(cents(fees.tuition) / count);
+  return Array.from({ length: count }, (_, i) => ({
+    due: i === 0 || !start ? null : addDays(start, i * inst.every_weeks * 7),
+    tuition: (i === 0 ? cents(fees.tuition) - each * (count - 1) : each) / 100,
+    material: i === 0 ? Number(fees.material || 0) : 0,
+  }));
+}
+// the rules a payment schedule must keep: it adds up to the fees, dates run forward, and no more than half the tuition before the course starts
+function checkSchedule(app, fees, schedule, details) {
+  if (!Array.isArray(schedule) || !schedule.length) throw fieldError("schedule", "Add the payment schedule");
+  const t = schedule.reduce((a, r) => a + cents(r.tuition), 0);
+  const m = schedule.reduce((a, r) => a + cents(r.material), 0);
+  if (t !== cents(fees.tuition)) throw fieldError("schedule", `The tuition in the schedule (${dollars(t / 100)}) must equal the tuition fee (${dollars(fees.tuition)})`);
+  if (m !== cents(fees.material)) throw fieldError("schedule", `The material fees in the schedule (${dollars(m / 100)}) must equal the material fee (${dollars(fees.material)})`);
+  let last = "";
+  schedule.slice(1).forEach((r) => {
+    if (!r.due) throw fieldError("schedule", "Every payment after the first needs a due date");
+    if (r.due <= last) throw fieldError("schedule", "Due dates must go forward, one after the other");
+    last = r.due;
+  });
+  const weeks = Number((details || {}).total_weeks) || 0;
+  const payMore = ((app.data || {}).extra_fees || {}).pay_more_than_50 === true;
+  if (schedule.length > 1 && !payMore && weeks > 25 && cents(schedule[0].tuition) * 2 > cents(fees.tuition)) {
+    throw fieldError("schedule", "The first payment is more than half the tuition fee. Only the student can ask for that on the application form.");
+  }
+}
+
 async function load(id) {
   const app = await repo.find(id);
   if (!app || app.status === S.DRAFT) throw new AppError(404, "Application not found.");
   return app;
 }
 const course = async (app) => (await require("../repositories/courseRepo").list({ activeOnly: false })).find((c) => Number(c.id) === Number(app.course_id)) || {};
+
+const addressLine = (d) => {
+  const a = (d.addresses || {});
+  const pick = a.australian && a.australian.street ? a.australian : a.overseas || {};
+  return [pick.street, pick.suburb, pick.state, pick.postcode, pick.country].filter(Boolean).join(", ");
+};
+const oneAddress = (a) => (a ? [a.street, a.suburb, a.state, a.postcode, a.country].filter(Boolean).join(", ") : "");
+const capital = (v) => (v ? String(v).replace(/_/g, " ").replace(/^./, (ch) => ch.toUpperCase()) : "");
 
 async function variables(app, cfg, extra = {}) {
   const c = await course(app);
@@ -41,7 +97,45 @@ async function variables(app, cfg, extra = {}) {
     start_date: longDate(app.commencement_date), duration_weeks: (d.course || {}).elicos_weeks || c.duration_weeks || "To be advised",
     tuition_fee: aud(extra.tuition_fee ?? c.tuition_fee), material_fee: aud(extra.material_fee ?? c.material_fee), enrolment_fee: aud(extra.enrolment_fee ?? c.enrolment_fee), total_fee: aud(total),
     conditions: cfg.loo_conditions, signer_name: cfg.loo_signer_name, signer_title: cfg.loo_signer_title, date: longDate(calendar.localDate()),
-    date_of_birth: longDate(app.date_of_birth), passport_number: (d.passport || {}).number || "", coe_number: app.coe_number || "",
+    first_name: ((d.student || {}).given_names || "").split(" ")[0] || "Student", student_address: addressLine(d), date_of_birth: longDate(app.date_of_birth), passport_number: (d.passport || {}).number || "", coe_number: app.coe_number || "",
+  };
+}
+
+// everything the Letter of Offer and Student Agreement PDF prints, taken from the application and the saved draft
+function offerData(app, l, cfg, crs) {
+  const d = app.data || {};
+  const st = d.student || {};
+  const det = l.details || {};
+  const t = Number(l.tuition_fee || 0);
+  const mat = Number(l.material_fee || 0);
+  const enr = Number(l.enrolment_fee || 0);
+  const sched = l.schedule || [];
+  const first = sched[0] || { tuition: 0, material: 0 };
+  const rows = sched.map((r, i) => {
+    const e = i === 0 ? enr : 0;
+    return { n: i + 1, enrolment: e ? dollars(e) : "", material: r.material ? dollars(r.material) : "", tuition: dollars(r.tuition), total: dollars(e + Number(r.material || 0) + Number(r.tuition || 0)), due: i === 0 ? "Due Now" : shortDate(r.due) };
+  });
+  const notes = [];
+  if (cfg.loo_conditions) notes.push(`Conditions of Entry: ${cfg.loo_conditions}`);
+  if (det.study_location) notes.push(`Study Location: ${det.study_location}`);
+  if (det.study_mode) notes.push(`Study Mode: ${det.study_mode}`);
+  String(det.notes || "").split("\n").map((x) => x.trim()).filter(Boolean).forEach((x) => notes.push(x));
+  if (det.weekly_hours) notes.push(`Scheduled Weekly Hours: ${det.weekly_hours}`);
+  return {
+    ref: app.ref_no, provider: "Learnvault Pty Ltd",
+    letter: l.body, accepting: cfg.loo_accepting, terms: cfg.loo_terms,
+    student: {
+      first_name: tidy(st.given_names), surname: tidy(st.surname), date_of_birth: shortDate(st.date_of_birth || app.date_of_birth), gender: capital(st.gender),
+      nationality: tidy(st.nationality), passport: tidy((d.passport || {}).number), phone: tidy(st.phone), email: tidy(st.email),
+      overseas_address: oneAddress((d.addresses || {}).overseas), australian_address: oneAddress((d.addresses || {}).australian),
+    },
+    course: {
+      cricos_code: tidy(crs.cricos_code), title: main.courseTitle(app), start_date: shortDate(det.start_date, 2), end_date: shortDate(det.end_date, 2),
+      total_weeks: tidy(det.total_weeks), tuition_weeks: tidy(det.tuition_weeks), holiday_weeks: tidy(det.holiday_weeks),
+    },
+    notes,
+    fees: { enrolment: dollars(enr), material: dollars(mat), tuition: dollars(t), oshc: "N/A", additional: "N/A", total: dollars(enr + mat + t), secure: dollars(enr + Number(first.material || 0) + Number(first.tuition || 0)) },
+    schedule: rows,
   };
 }
 
@@ -54,9 +148,11 @@ async function prepareLetter(actor, id, ctx) {
   const cfg = await main.config();
   const c = await course(app);
   const body = fill(cfg.loo_template, await variables(app, cfg));
+  const details = defaultDetails(app, c, cfg);
+  const schedule = c.tuition_fee == null ? null : defaultSchedule(details.start_date, Number(details.total_weeks) || 0, { tuition: c.tuition_fee, material: c.material_fee || 0 }, cfg);
   await withTransaction(async (client) => {
     const n = await repo.letterCount(id, client);
-    const letterId = await repo.insertLetter(client, { appId: id, version: n + 1, body, tuition: c.tuition_fee ?? null, material: c.material_fee ?? null, enrolment: c.enrolment_fee ?? null, userId: actor.id });
+    const letterId = await repo.insertLetter(client, { appId: id, version: n + 1, body, tuition: c.tuition_fee ?? null, material: c.material_fee ?? null, enrolment: c.enrolment_fee ?? null, details, schedule, userId: actor.id });
     await repo.log(client, { appId: id, from: app.status, to: app.status, actorId: actor.id, note: "Letter of Offer draft prepared" });
     await audit.log({ actorId: actor.id, action: "student_application.letter_prepared", entityType: "student_application", entityId: id, after: { letter: letterId }, ...ctx }, client);
   });
@@ -67,7 +163,16 @@ async function saveLetter(actor, id, body, ctx) {
   const l = await repo.liveLetter(id);
   if (!l || l.status !== "draft") throw new AppError(409, "There is no draft letter to change.");
   await withTransaction(async (client) => {
-    await repo.saveLetter(client, l.id, { body: body.body, tuition: body.tuition_fee ?? null, material: body.material_fee ?? null, enrolment: body.enrolment_fee ?? null });
+    // a draft made before the agreement layout existed has no dates or schedule yet: start from the usual ones
+    const app = await load(id);
+    const crs = await course(app);
+    const cfg = await main.config();
+    const usual = Object.keys(l.details || {}).length ? {} : defaultDetails(app, crs, cfg);
+    const details = { ...usual, ...(l.details || {}), ...(body.details || {}) };
+    let schedule = body.schedule || l.schedule || null;
+    if (!schedule && body.tuition_fee != null) schedule = defaultSchedule(details.start_date, Number(details.total_weeks) || 0, { tuition: body.tuition_fee, material: body.material_fee ?? 0 }, cfg);
+    if (schedule && body.tuition_fee != null) checkSchedule(app, { tuition: body.tuition_fee, material: body.material_fee ?? 0 }, schedule, details);
+    await repo.saveLetter(client, l.id, { body: body.body, tuition: body.tuition_fee ?? null, material: body.material_fee ?? null, enrolment: body.enrolment_fee ?? null, details, schedule });
     await audit.log({ actorId: actor.id, action: "student_application.letter_edited", entityType: "student_application", entityId: id, ...ctx }, client);
   });
 }
@@ -81,7 +186,9 @@ async function issueLetter(actor, id, ctx) {
   if (l.tuition_fee === null) throw fieldError("tuition_fee", "Enter the tuition fee before issuing");
   const open = leftover(l.body);
   if (open.length) throw fieldError("body", `Fill in or remove: ${open.join(", ")}`);
-  const buffer = await pdf.render({ title: "Letter of Offer", text: l.body, ref: app.ref_no, dateText: longDate(calendar.localDate()) });
+  checkSchedule(app, { tuition: l.tuition_fee, material: l.material_fee ?? 0 }, l.schedule, l.details);
+  if (!cfg.loo_terms || !cfg.loo_accepting) throw new AppError(409, "The terms and the acceptance wording are empty. Add them on the Application settings screen.");
+  const buffer = await offerPdf.render(offerData(app, l, cfg, await course(app)));
   const saved = await storage.save(buffer, "pdf", "students");
   try {
     await withTransaction(async (client) => {
@@ -102,7 +209,7 @@ async function reviseLetter(actor, id, ctx) {
   if (app.status === S.COE_ISSUED || app.payment_confirmed_at) throw new AppError(409, "Payment has been confirmed, so the letter can no longer be changed.");
   await withTransaction(async (client) => {
     await repo.supersedeLetter(client, l.id);
-    await repo.insertLetter(client, { appId: id, version: l.version + 1, body: l.body, tuition: l.tuition_fee, material: l.material_fee, enrolment: l.enrolment_fee, userId: actor.id });
+    await repo.insertLetter(client, { appId: id, version: l.version + 1, body: l.body, tuition: l.tuition_fee, material: l.material_fee, enrolment: l.enrolment_fee, details: l.details, schedule: l.schedule, userId: actor.id });
     await repo.log(client, { appId: id, from: app.status, to: app.status, actorId: actor.id, note: `Letter of Offer version ${l.version} withdrawn for revision` });
     await audit.log({ actorId: actor.id, action: "student_application.letter_revised", entityType: "student_application", entityId: id, ...ctx }, client);
   });
@@ -193,4 +300,4 @@ async function openOutput(actor, id, kind, ctx) {
   return { stream: storage.createReadStream(f.storage_key), name: f.original_name, mime: f.mime_type, size: f.size_bytes };
 }
 
-module.exports = { prepareLetter, saveLetter, issueLetter, reviseLetter, confirmPayment, recordCoe, issueVoe, outputs, openOutput, variables };
+module.exports = { offerData, defaultDetails, defaultSchedule, checkSchedule, prepareLetter, saveLetter, issueLetter, reviseLetter, confirmPayment, recordCoe, issueVoe, outputs, openOutput, variables };

@@ -65,16 +65,16 @@ const markAlerted = (id) => query(`UPDATE student_applications SET day4_alerted_
 const counts = async () => Object.fromEntries((await query(`SELECT status, count(*)::int AS n FROM student_applications WHERE deleted_at IS NULL AND status <> 'draft' GROUP BY status`)).rows.map((r) => [r.status, r.n]));
 
 // ---- Letter of Offer, payment, CoE, VoE ----
-const LCOLS = `l.id, l.application_id, l.version, l.status, l.body, l.tuition_fee, l.material_fee, l.enrolment_fee, l.issued_at, l.file_id, l.created_at, l.updated_at,
+const LCOLS = `l.id, l.application_id, l.version, l.status, l.body, l.tuition_fee, l.material_fee, l.enrolment_fee, l.details, l.schedule, l.issued_at, l.file_id, l.created_at, l.updated_at,
   trim(coalesce(p.first_name,'') || ' ' || coalesce(p.last_name,'')) AS prepared_by_name, trim(coalesce(i.first_name,'') || ' ' || coalesce(i.last_name,'')) AS issued_by_name`;
 const LFROM = `FROM letters_of_offer l LEFT JOIN users p ON p.id = l.prepared_by LEFT JOIN users i ON i.id = l.issued_by`;
 const liveLetter = async (appId, client) => (await q(client).query(`SELECT ${LCOLS} ${LFROM} WHERE l.application_id = $1 AND l.status IN ('draft','issued')`, [appId])).rows[0];
 const letterCount = async (appId, client) => (await q(client).query(`SELECT count(*)::int AS n FROM letters_of_offer WHERE application_id = $1`, [appId])).rows[0].n;
 const insertLetter = async (client, l) =>
-  (await client.query(`INSERT INTO letters_of_offer (application_id, version, body, tuition_fee, material_fee, enrolment_fee, prepared_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [l.appId, l.version, l.body, l.tuition, l.material, l.enrolment, l.userId])).rows[0].id;
+  (await client.query(`INSERT INTO letters_of_offer (application_id, version, body, tuition_fee, material_fee, enrolment_fee, details, schedule, prepared_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [l.appId, l.version, l.body, l.tuition, l.material, l.enrolment, JSON.stringify(l.details || {}), l.schedule ? JSON.stringify(l.schedule) : null, l.userId])).rows[0].id;
 const saveLetter = (client, id, l) =>
-  client.query(`UPDATE letters_of_offer SET body = $2, tuition_fee = $3, material_fee = $4, enrolment_fee = $5, updated_at = now() WHERE id = $1 AND status = 'draft'`, [id, l.body, l.tuition, l.material, l.enrolment]);
+  client.query(`UPDATE letters_of_offer SET body = $2, tuition_fee = $3, material_fee = $4, enrolment_fee = $5, details = $6, schedule = $7, updated_at = now() WHERE id = $1 AND status = 'draft'`, [id, l.body, l.tuition, l.material, l.enrolment, JSON.stringify(l.details || {}), l.schedule ? JSON.stringify(l.schedule) : null]);
 const issueLetter = (client, id, { fileId, userId }) =>
   client.query(`UPDATE letters_of_offer SET status = 'issued', file_id = $2, issued_by = $3, issued_at = now(), updated_at = now() WHERE id = $1`, [id, fileId, userId]);
 const supersedeLetter = (client, id) => client.query(`UPDATE letters_of_offer SET status = 'superseded', updated_at = now() WHERE id = $1`, [id]);

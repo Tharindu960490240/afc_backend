@@ -572,8 +572,8 @@ test("the decision timer warns at day 7 and alerts at day 10 (BR-08)", async () 
   const E = await applied("India Edu", "i@india.in");
   await post(`/api/coms/agents/${E}/status`, "marketing", { status: "due_diligence" });
   const setReceived = (n) => pool.query(`UPDATE agents SET application_received_at = now() - ($2 || ' days')::interval WHERE id = $1`, [E, String(n)]);
-  // 20 calendar days is always at least 10 working days; 9-10 calendar days is at least 7
-  await setReceived(10);
+  // 14 calendar days is always at least 10 working days, whatever weekday the test runs on
+  await setReceived(14);
   const sla = (await get(`/api/coms/agents/${E}`, "director")).body.data.sla;
   assert.ok(["amber", "red"].includes(sla.decision.state));
   await setReceived(2);
@@ -1757,12 +1757,25 @@ test("student applications: Letter of Offer, payment, CoE record and Verificatio
   assert.equal(Number(draft.tuition_fee), 17800, "fees come from the course list");
   assert.equal((await post(S("/letter"), "admissions")).status, 409, "one letter at a time");
   assert.equal((await ag.as("GET", S(""))).status, 403, "agents never see the draft");
+  assert.ok(Array.isArray(draft.schedule) && draft.schedule.length >= 1, "a payment schedule is prepared");
+  assert.equal(draft.schedule.reduce((a, r) => a + Math.round(r.tuition * 100), 0), 1780000, "the instalments add up to the tuition fee");
+  assert.equal(draft.schedule[0].due, null, "the first payment is due now");
+  assert.ok(draft.details.start_date, "the course dates are filled in");
 
   // editing
   assert.equal((await put(S("/letter"), "admissions", { body: "short" })).status, 400);
-  const edited = await put(S("/letter"), "admissions", { body: draft.body + "\n\nExtra line from admissions.", tuition_fee: 17800, material_fee: 600, enrolment_fee: 250 });
+  const fees = { tuition_fee: 17800, material_fee: 600, enrolment_fee: 250 };
+  const sched = draft.schedule.map((r, i) => ({ ...r, material: i === 0 ? 600 : 0 }));
+  const badSum = await put(S("/letter"), "admissions", { body: draft.body, ...fees, schedule: sched.map((r) => ({ ...r, tuition: r.tuition + 1 })) });
+  assert.equal(badSum.status, 400, "the schedule must add up to the tuition fee");
+  assert.ok(badSum.body.errors && badSum.body.errors.schedule);
+  const heavy = await put(S("/letter"), "admissions", { body: draft.body, ...fees, schedule: [{ due: null, tuition: 17000, material: 600 }, { due: "2027-06-01", tuition: 800, material: 0 }] });
+  assert.equal(heavy.status, 400, "more than half the tuition before the course starts needs the student's request");
+  const edited = await put(S("/letter"), "admissions", { body: draft.body + "\n\nExtra line from admissions.", ...fees, schedule: sched, details: { weekly_hours: 20, study_mode: "Face-to-face" } });
   assert.equal(edited.status, 200, JSON.stringify(edited.body));
   assert.match(edited.body.data.letter.body, /Extra line/);
+  assert.equal(edited.body.data.letter.details.weekly_hours, 20);
+  assert.ok(edited.body.data.letter.details.start_date, "details already on the draft are kept");
 
   // issuing: only Director, CEO or Admin, and only once the wording is confirmed
   assert.equal((await post(S("/letter/issue"), "admissions")).status, 403, "the preparer cannot issue");
@@ -1771,10 +1784,10 @@ test("student applications: Letter of Offer, payment, CoE record and Verificatio
   assert.equal((await post(S("/letter/issue"), "director")).status, 409, "not until the wording is confirmed");
   assert.equal((await put("/api/student-applications/settings", "director", { ...settings, letters_confirmed: true })).status, 403);
   await put("/api/student-applications/settings", "admin", { ...settings, letters_confirmed: true });
-  await put(S("/letter"), "admissions", { body: edited.body.data.letter.body + "\n{{unknown_field}}", tuition_fee: 17800 });
+  await put(S("/letter"), "admissions", { body: edited.body.data.letter.body + "\n{{unknown_field}}", ...fees });
   const blocked = await post(S("/letter/issue"), "director");
   assert.equal(blocked.status, 400, "an unfilled field stops the letter");
-  await put(S("/letter"), "admissions", { body: edited.body.data.letter.body, tuition_fee: 17800 });
+  await put(S("/letter"), "admissions", { body: edited.body.data.letter.body, ...fees });
   assert.equal((await ag.as("GET", `/api/student-applications/${id}/files/letter`)).status, 404, "nothing to download before it is issued");
   const issued = await post(S("/letter/issue"), "director");
   assert.equal(issued.status, 200, JSON.stringify(issued.body));
