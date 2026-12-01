@@ -1776,6 +1776,9 @@ test("student applications: Letter of Offer, payment, CoE record and Verificatio
   assert.match(edited.body.data.letter.body, /Extra line/);
   assert.equal(edited.body.data.letter.details.weekly_hours, 20);
   assert.ok(edited.body.data.letter.details.start_date, "details already on the draft are kept");
+  const staffView = (await get(S(""), "admissions")).body.data;
+  assert.ok(Array.isArray(staffView.letter_warnings), "the draft comes with things to check");
+  assert.ok(staffView.letter_warnings.some((w) => /marked for AFC to confirm/.test(w)), "unconfirmed wording points are listed");
 
   // issuing: only Director, CEO or Admin, and only once the wording is confirmed
   assert.equal((await post(S("/letter/issue"), "admissions")).status, 403, "the preparer cannot issue");
@@ -1831,4 +1834,35 @@ test("student applications: Letter of Offer, payment, CoE record and Verificatio
   // the 7-year rule applies to the letter too
   await assert.rejects(pool.query(`DELETE FROM letters_of_offer WHERE application_id = $1`, [id]), /kept for 7 years/);
   await put("/api/student-applications/settings", "admin", { ...settings, letters_confirmed: false });
+});
+
+// ---------- Phase 5: intake dates per campus ----------
+test("student applications: intake dates limit the start date when AFC sets them", async () => {
+  const ag = await agentWithLogin("Student Intake One", "a@studentintake1.in", "active");
+  await finishModules(ag);
+  const pp = (await ag.as("GET", "/api/agent-application/online-induction")).body.data.pp;
+  await ag.as("POST", "/api/agent-application/online-induction/acknowledge", { version_id: pp.id });
+  await post(`/api/coms/agents/${ag.D}/inductions`, "marketing", { outcome: "held", online_confirmation: true });
+  const cfg = (await ag.as("GET", "/api/student-applications/config")).body.data;
+  assert.deepEqual(cfg.intake_dates, {}, "free entry until AFC lists intakes");
+  const course = cfg.courses.find((c) => c.code === "BSB50420");
+  const campus = cfg.campuses.find((c) => c.name === "Melbourne");
+  const form = fullForm(course.id, campus.id);
+  const start = form.course.commencement_date;
+  const settings = (await get("/api/student-applications/settings", "admin")).body.data.settings;
+  assert.ok(Array.isArray(settings.loo_open_points) && settings.loo_open_points.length > 0, "AFC's marked points are listed");
+  assert.equal((await put("/api/student-applications/settings", "admin", { ...settings, intake_dates: { Melbourne: ["not a date"] } })).status, 400);
+
+  await put("/api/student-applications/settings", "admin", { ...settings, intake_dates: { Melbourne: ["2999-01-04"] } });
+  const id = (await ag.as("POST", "/api/student-applications")).body.data.id;
+  await ag.as("PUT", `/api/student-applications/${id}`, { data: form });
+  for (const t of cfg.doc_types.filter((x) => x.required)) await ag.as("POST", `/api/student-applications/${id}/documents`, { kind: t.key, file: pdf() });
+  const refused = await ag.as("POST", `/api/student-applications/${id}/submit`);
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.errors["course.commencement_date"], /intake dates/);
+  assert.deepEqual((await ag.as("GET", "/api/student-applications/config")).body.data.intake_dates, { Melbourne: ["2999-01-04"] });
+
+  await put("/api/student-applications/settings", "admin", { ...settings, intake_dates: { Melbourne: [start] } });
+  assert.equal((await ag.as("POST", `/api/student-applications/${id}/submit`)).status, 200, "an intake date is accepted");
+  await put("/api/student-applications/settings", "admin", { ...settings, intake_dates: {} });
 });

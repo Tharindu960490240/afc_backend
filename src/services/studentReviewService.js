@@ -61,11 +61,14 @@ async function detail(actor, id) {
 async function stage(app, actor) {
   const letter = await repo.liveLetter(app.id);
   const cfg = await main.config();
+  const ls = require("./studentLetterService");
+  const draft = Boolean(letter && letter.status === "draft");
   const offered = app.status === S.DECISION_MADE && app.decision === "offer";
   const can = (perm) => APP_PERMS[perm].includes(actor.role);
   return {
     letter: letter || null,
     letters_confirmed: Boolean(cfg.letters_confirmed),
+    letter_warnings: draft ? ls.letterWarnings(app, letter, await ls.course(app), cfg) : [],
     payment: app.payment_confirmed_at ? { at: app.payment_confirmed_at, note: app.payment_note } : null,
     coe: app.coe_number ? { number: app.coe_number, issued_on: app.coe_issued_on, has_file: Boolean(app.coe_file_id) } : null,
     voe: app.voe_issued_at ? { at: app.voe_issued_at } : null,

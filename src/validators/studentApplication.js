@@ -158,6 +158,8 @@ const settingsBody = z.object({
   loo_campus_locations: z.record(z.string().max(100), z.string().max(300)).optional(),
   voe_template: z.string().trim().min(20).max(4000).optional(),
   letters_confirmed: z.boolean().optional(),
+  loo_open_points: z.array(z.object({ text: z.string().trim().min(3).max(500), done: z.boolean() }).strict()).max(40).optional(),
+  intake_dates: z.record(z.string().max(100), z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date")).max(60)).optional(),
 }).strict();
 const docTypesBody = z.object({
   items: z.array(z.object({

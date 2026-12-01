@@ -208,7 +208,12 @@ async function main() {
 
     // agreements: sent to the agent, or signed and countersigned
     if (a.agreement && portalId && template) {
-      const text = template.body.replace(/{{\s*agency_name\s*}}/g, a.name.replace("Demo - ", "")).replace(/{{\s*[a-z_]+\s*}}/g, "");
+      const agencyName = a.name.replace("Demo - ", "");
+      const text = require("../src/services/agreementDocument").snapshotFor(template.body, {
+        first_name: "Director of", last_name: agencyName, email: "director." + a.email, agency_name: agencyName,
+        business_number: String(10000000000 + a.name.length * 104729), country: a.country,
+        address: "1 Sample Street, " + a.country, position: "Director", phone: "+61 400 000 000",
+      }, 12);
       const sha = crypto.createHash("sha256").update(text).digest("hex");
       const sentDay = a.decided + 1;
       const ag2 = (await pool.query(

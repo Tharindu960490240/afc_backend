@@ -19,7 +19,7 @@ const v = require("../validators/studentApplication");
 
 const S = APP_STATUS;
 const EDITABLE = [S.DRAFT, S.INFO_REQUESTED];
-const DEFAULTS = { loo_template: "", loo_conditions: "", loo_signer_name: "", loo_signer_title: "", loo_accepting: "", loo_terms: "", loo_instalments: { count: 5, every_weeks: 10 }, loo_campus_locations: {}, voe_template: "", letters_confirmed: false, docs_deadline_hours: 24, assessment_working_days: 5, declaration_items: [], privacy_notice: "", agent_not_signed_text: "", pre_enrolment_text: "" };
+const DEFAULTS = { loo_template: "", loo_conditions: "", loo_signer_name: "", loo_signer_title: "", loo_accepting: "", loo_terms: "", loo_instalments: { count: 5, every_weeks: 10 }, loo_campus_locations: {}, voe_template: "", letters_confirmed: false, loo_open_points: [], intake_dates: {}, docs_deadline_hours: 24, assessment_working_days: 5, declaration_items: [], privacy_notice: "", agent_not_signed_text: "", pre_enrolment_text: "" };
 const fieldErrors = (errors, message = "Please check the highlighted fields.") => new AppError(400, message, { errors });
 const need = (actor, perm) => { if (!APP_PERMS[perm].includes(actor.role)) throw new AppError(403, "You do not have permission to do that."); };
 const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "item";
@@ -78,6 +78,7 @@ async function formConfig(user) {
     privacy_notice: cfg.privacy_notice,
     agent_not_signed_text: cfg.agent_not_signed_text,
     pre_enrolment_text: cfg.pre_enrolment_text,
+    intake_dates: cfg.intake_dates || {},
     docs_deadline_hours: cfg.docs_deadline_hours,
     assessment_working_days: cfg.assessment_working_days,
     agent: { legal_name: agent.legal_name },
@@ -206,6 +207,8 @@ async function problems(app, cfg) {
   const g = (s, f) => (d[s] || {})[f];
   const commence = g("course", "commencement_date");
   if (commence && commence < today) add("course", "commencement_date", "The start date cannot be in the past");
+  const intakes = ((cfg.intake_dates || {})[app.campus_name] || []).filter((x) => x >= today);
+  if (commence && commence >= today && intakes.length && !intakes.includes(commence)) add("course", "commencement_date", "Choose one of the intake dates for this campus");
   const dob = g("student", "date_of_birth");
   if (dob && commence) {
     const [y, m, day] = dob.split("-").map(Number);
@@ -292,7 +295,7 @@ async function openForm(actor, formId, ctx) {
 async function adminGet(actor) {
   need(actor, "settings");
   const [cfg, types, forms] = await Promise.all([config(), repo.docTypes(), repo.forms({ activeOnly: false })]);
-  return { settings: Object.fromEntries(["declaration_items", "privacy_notice", "agent_not_signed_text", "pre_enrolment_text", "docs_deadline_hours", "assessment_working_days", "loo_template", "loo_conditions", "loo_signer_name", "loo_signer_title", "loo_accepting", "loo_terms", "loo_instalments", "loo_campus_locations", "voe_template", "letters_confirmed"].map((k) => [k, cfg[k]])), doc_types: types, forms };
+  return { settings: Object.fromEntries(["declaration_items", "privacy_notice", "agent_not_signed_text", "pre_enrolment_text", "docs_deadline_hours", "assessment_working_days", "loo_template", "loo_conditions", "loo_signer_name", "loo_signer_title", "loo_accepting", "loo_terms", "loo_instalments", "loo_campus_locations", "voe_template", "letters_confirmed", "loo_open_points", "intake_dates"].map((k) => [k, cfg[k]])), doc_types: types, forms };
 }
 async function adminSaveSettings(actor, body, ctx) {
   need(actor, "settings");

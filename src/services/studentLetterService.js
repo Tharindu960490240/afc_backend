@@ -101,6 +101,26 @@ async function variables(app, cfg, extra = {}) {
   };
 }
 
+// Things for the person issuing to look at. They do not block the letter: fees can be changed on purpose.
+function letterWarnings(app, l, c, cfg) {
+  const out = [];
+  const same = (a, b) => cents(a) === cents(b);
+  const fee = (label, mine, cat) => { if (cat != null && mine != null && !same(mine, cat)) out.push(`${label} on this letter (${dollars(mine)}) is different from the course list (${dollars(cat)}).`); };
+  if (c && c.id) {
+    fee("The tuition fee", l.tuition_fee, c.tuition_fee);
+    fee("The material fee", l.material_fee, c.material_fee);
+    fee("The enrolment fee", l.enrolment_fee, c.enrolment_fee);
+    const w = Number((l.details || {}).total_weeks) || 0;
+    if (c.duration_weeks && w && c.course_type !== "ELICOS" && Number(c.duration_weeks) !== w) out.push(`The course length on this letter (${w} weeks) is different from the course list (${c.duration_weeks} weeks).`);
+  }
+  const det = l.details || {};
+  if (det.start_date && app.commencement_date && det.start_date !== String(app.commencement_date).slice(0, 10)) out.push("The start date on this letter is different from the date on the application.");
+  if (!cfg.letters_confirmed) out.push("The letter wording has not been confirmed by an administrator yet.");
+  const open = (cfg.loo_open_points || []).filter((p) => !p.done).length;
+  if (open) out.push(`${open} point${open === 1 ? "" : "s"} in the letter wording ${open === 1 ? "is" : "are"} still marked for AFC to confirm (see Application settings).`);
+  return out;
+}
+
 // everything the Letter of Offer and Student Agreement PDF prints, taken from the application and the saved draft
 function offerData(app, l, cfg, crs) {
   const d = app.data || {};
@@ -300,4 +320,4 @@ async function openOutput(actor, id, kind, ctx) {
   return { stream: storage.createReadStream(f.storage_key), name: f.original_name, mime: f.mime_type, size: f.size_bytes };
 }
 
-module.exports = { offerData, defaultDetails, defaultSchedule, checkSchedule, prepareLetter, saveLetter, issueLetter, reviseLetter, confirmPayment, recordCoe, issueVoe, outputs, openOutput, variables };
+module.exports = { letterWarnings, course, offerData, defaultDetails, defaultSchedule, checkSchedule, prepareLetter, saveLetter, issueLetter, reviseLetter, confirmPayment, recordCoe, issueVoe, outputs, openOutput, variables };
