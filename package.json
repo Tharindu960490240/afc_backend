@@ -11,7 +11,8 @@
     "seed:admin": "node scripts/seed-admin.js",
     "seed:demo": "node scripts/seed-demo.js",
     "reset:data": "node scripts/reset-data.js",
-    "test": "node --test --test-concurrency=1 tests/*.test.js"
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "reload:demo": "node scripts/reset-data.js --force && node scripts/seed-demo.js"
   },
   "engines": {
     "node": ">=18"
