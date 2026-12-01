@@ -503,78 +503,80 @@ function sendOnlineInductionComplete({ to, firstName, agentName, link }) {
 }
 
 // ---------- Phase 5: student applications ----------
-function sendStudentAppReceived({ to, firstName, ref, studentName, courseName, campusName, dueText, forStudent, agentName, link }) {
-  return deliver(to, `Application received: ${ref}`, {
-    preheader: `We have received the application for ${studentName}.`,
-    title: forStudent ? "We have received your application" : "Student application received",
+const stu = require("./studentEmailText");
+function sendStudentAppReceived({ to, firstName, ref, studentName, courseName, campusName, dueText, forStudent, agentName, link, custom }) {
+  const t = stu.pick(forStudent ? "received_student" : "received_agent", custom, {
+    first_name: firstName, ref, student_name: studentName, course: courseName, campus: campusName, agent_name: agentName, due_date: dueText, by_due: dueText ? ` by **${dueText}**` : "",
+  });
+  return deliver(to, t.subject, {
+    preheader: forStudent ? `We have received your application for ${courseName}.` : `We have received the application for ${studentName}.`,
+    title: t.title,
     greeting: `Hello ${firstName},`,
-    paragraphs: forStudent
-      ? [
-        `${agentName} has submitted your application to study **${courseName}** at the ${campusName} campus.`,
-        `Your reference number is **${ref}**. Our admissions team will assess it and contact your agent${dueText ? ` by ${dueText}` : ""}.`,
-        "If you did not apply to study with the Australian Federation College, please reply to this email.",
-      ]
-      : [
-        `We have received the application for **${studentName}** (**${courseName}**, ${campusName} campus).`,
-        `The reference number is **${ref}**. Admissions will assess it${dueText ? ` by **${dueText}**` : ""}. You can follow its progress in the portal.`,
-      ],
+    paragraphs: t.paragraphs,
     ...(forStudent ? {} : { action: { text: "Open the application", url: link } }),
   });
 }
-function sendStudentAppToStaff({ to, firstName, ref, studentName, agentName, courseName, campusName, dueText, flags, link }) {
-  return deliver(to, `New student application ${ref}: ${studentName}`, {
+function sendStudentAppToStaff({ to, firstName, ref, studentName, agentName, courseName, campusName, dueText, flags, link, custom }) {
+  const t = stu.pick("to_staff", custom, {
+    first_name: firstName, ref, student_name: studentName, course: courseName, campus: campusName, agent_name: agentName, due_date: dueText,
+    flags: flags.join("; "), look_at: flags.length ? `\n\nPlease look at: ${flags.join("; ")}.` : "",
+  });
+  return deliver(to, t.subject, {
     preheader: `${agentName} submitted an application for ${studentName}.`,
-    title: "New student application",
+    title: t.title,
     greeting: `Hello ${firstName},`,
-    paragraphs: [
-      `**${agentName}** has submitted an application for **${studentName}**: ${courseName}, ${campusName} campus. Reference **${ref}**.`,
-      `Please assess it by **${dueText}** (5 working days).`,
-      ...(flags.length ? [`Please look at: ${flags.join("; ")}.`] : []),
-    ],
+    paragraphs: t.paragraphs,
     action: { text: "Open the application", url: link },
   });
 }
 
-function sendStudentAppInfoRequest({ to, firstName, ref, studentName, note, docs, link }) {
-  return deliver(to, `More information needed: ${ref}`, {
+function sendStudentAppInfoRequest({ to, firstName, ref, studentName, note, docs, link, custom }) {
+  const t = stu.pick("info_request", custom, {
+    first_name: firstName, ref, student_name: studentName, note: String(note || "").trim(), documents: docs.join("; "), documents_line: docs.length ? `\n\nDocuments to update: ${docs.join("; ")}.` : "",
+  });
+  return deliver(to, t.subject, {
     preheader: `AFC needs more information about ${studentName}.`,
-    title: "More information needed",
+    title: t.title,
     greeting: `Hello ${firstName},`,
-    paragraphs: [
-      `AFC needs more information before it can assess the application for **${studentName}** (reference **${ref}**).`,
-      ...paras(note),
-      ...(docs.length ? [`Documents to update: ${docs.join("; ")}.`] : []),
-      "Please update the application and submit it again. AFC will carry on from where it stopped.",
-    ],
+    paragraphs: t.paragraphs,
     action: { text: "Update the application", url: link },
   });
 }
-function sendStudentAppDecision({ to, firstName, ref, studentName, offered, reason, link }) {
-  return deliver(to, offered ? `Decision: offer to be issued for ${studentName}` : `Decision on ${ref}: not offered`, {
+function sendStudentAppDecision({ to, firstName, ref, studentName, offered, reason, link, custom }) {
+  const t = stu.pick(offered ? "decision_offer" : "decision_not_offered", custom, { first_name: firstName, ref, student_name: studentName, reason: String(reason || "").trim() });
+  return deliver(to, t.subject, {
     preheader: offered ? `AFC will issue a Letter of Offer for ${studentName}.` : `AFC cannot offer ${studentName} a place.`,
-    title: offered ? "AFC will make an offer" : "Application not offered",
+    title: t.title,
     greeting: `Hello ${firstName},`,
-    paragraphs: offered
-      ? [`AFC has assessed the application for **${studentName}** (reference **${ref}**) and will issue a Letter of Offer. You will be told when it is ready to download.`]
-      : [`AFC has assessed the application for **${studentName}** (reference **${ref}**) and cannot offer a place.`, ...(reason ? paras(reason) : [])],
+    paragraphs: t.paragraphs,
     action: { text: "Open the application", url: link },
   });
 }
-function sendStudentAppDueAlert({ to, firstName, ref, studentName, agentName, dueText, link }) {
-  return deliver(to, `Assessment due soon: ${ref}`, {
+function sendStudentAppDueAlert({ to, firstName, ref, studentName, agentName, dueText, link, custom }) {
+  const t = stu.pick("due_alert", custom, { first_name: firstName, ref, student_name: studentName, agent_name: agentName, due_date: dueText });
+  return deliver(to, t.subject, {
     preheader: "Day 4 of 5 working days.",
-    title: "Student application due soon",
+    title: t.title,
     greeting: `Hello ${firstName},`,
-    paragraphs: [`The application for **${studentName}** from **${agentName}** (reference **${ref}**) is at day 4 of 5 working days and has not been decided. It is due by **${dueText}**.`],
+    paragraphs: t.paragraphs,
     action: { text: "Open the application", url: link },
   });
 }
 
-function sendStudentAppReadyForCoe({ to, firstName, ref, studentName, link }) {
-  return deliver(to, `Payment confirmed, CoE needed: ${ref}`, {
-    preheader: `Payment is confirmed for ${studentName}.`, title: "Ready for a CoE", greeting: `Hello ${firstName},`,
-    paragraphs: [`Accounts have confirmed payment for **${studentName}** (reference **${ref}**). Please issue the Confirmation of Enrolment in PRISMS and record the number.`],
+function sendStudentAppReadyForCoe({ to, firstName, ref, studentName, link, custom }) {
+  const t = stu.pick("ready_for_coe", custom, { first_name: firstName, ref, student_name: studentName });
+  return deliver(to, t.subject, {
+    preheader: `Payment is confirmed for ${studentName}.`, title: t.title, greeting: `Hello ${firstName},`,
+    paragraphs: t.paragraphs,
     action: { text: "Open the application", url: link },
+  });
+}
+function sendStudentAppDraftReminder({ to, firstName, ref, studentName, days, link, custom }) {
+  const t = stu.pick("draft_reminder", custom, { first_name: firstName, ref: ref || "", student_name: studentName, days });
+  return deliver(to, t.subject, {
+    preheader: `The application for ${studentName} is saved but not submitted.`, title: t.title, greeting: `Hello ${firstName},`,
+    paragraphs: t.paragraphs,
+    action: { text: "Finish the application", url: link },
   });
 }
 function sendStudentAppUpdate({ to, firstName, ref, studentName, subject, message, link }) {
@@ -703,7 +705,7 @@ module.exports = {
   sendInfoRequest, sendTermsReport,
   sendReferenceRequest, sendReferenceReceived, sendAgentDecision, sendDecisionTimer, sendTaskAlert, sendTaskAssigned, sendInductionScheduled, sendInductionReminder, sendAgentWelcome, sendOnlineInductionComplete, sendMaterialUpdate, sendBroadcast, sendCorrectiveAction, sendCorrectiveStaffAlert,
   sendAgentVerification, sendRegistrationExists, sendAgentPending, sendApplicationReceived, sendAgentRegistrationToAdmin, sendNewApplicationToStaff,
-  sendAgentApproved, sendAgentRejected, sendStudentAppReceived, sendStudentAppToStaff, sendStudentAppInfoRequest, sendStudentAppDecision, sendStudentAppDueAlert, sendStudentAppReadyForCoe, sendStudentAppUpdate,
+  sendAgentApproved, sendAgentRejected, sendStudentAppReceived, sendStudentAppToStaff, sendStudentAppInfoRequest, sendStudentAppDecision, sendStudentAppDueAlert, sendStudentAppReadyForCoe, sendStudentAppDraftReminder, sendStudentAppUpdate,
   outbox, flushEmails, sendInvitation, sendPasswordReset, sendPasswordChanged,
   sendAgreementSent, sendAgreementSubmitted, sendAgreementRejected, sendAgreementApproved,
   sendCertificate, sendSignedCopyToStaff, sendAgreementCancelled, sendAgreementReminder, sendReviewReminder, sendAgreementExpiry,

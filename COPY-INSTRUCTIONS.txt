@@ -1,6 +1,8 @@
 Copy these files over your backend folder (do not delete anything).
-Then run:  npm run migrate     (adds migrations 011 to 027; 023 to 027 are Phase 5 student applications)
+Then run:  npm run migrate     (adds migrations 011 to 030; 023 to 030 are Phase 5 student applications)
 No new environment variables. INBOUND_EMAIL_SECRET is still optional (inbound email logging only).
 After deploying, sign in as the administrator and open "Application settings" to review the wording. Letters of Offer cannot be issued until the wording is confirmed there.
 Optional demo data: npm run seed:demo
 Migration 027 adds the list of points AFC must confirm in the letter, and optional intake dates per campus.
+Migrations 028 to 030: website listing for agents, duplicate checks and letter history, staff notes, draft reminders and editable emails.
+Public agents API for the website: see docs/PUBLIC_API.md. Nobody is listed until staff switch it on for that agent (agent record, Website listing).

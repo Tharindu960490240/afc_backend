@@ -81,6 +81,7 @@ async function run() {
     induction: await require("../services/inductionService").runReminders(),
     materialNotices: await require("../services/onlineInductionService").runMaterialNotices(),
     studentApplicationAlerts: await require("../services/studentReviewService").runAlerts(),
+    studentDraftReminders: await require("../services/studentReviewService").runDraftReminders(),
     onboardingStarted: await reconcileOnboarding(),
   };
   console.log("COMS daily jobs:", JSON.stringify(result));

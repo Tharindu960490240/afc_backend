@@ -221,17 +221,18 @@ async function issueLetter(actor, id, ctx) {
   await tellAgent(app, "Your student's Letter of Offer is ready", "The Letter of Offer is ready to download from the application page.");
 }
 // a new version after an issue: the old one stays on record as superseded
-async function reviseLetter(actor, id, ctx) {
+async function reviseLetter(actor, id, { reason } = {}, ctx) {
   need(actor, "issueLetter");
+  if (!reason || String(reason).trim().length < 5) throw fieldError("reason", "Say why the letter is being withdrawn");
   const app = await load(id);
   const l = await repo.liveLetter(id);
   if (!l || l.status !== "issued") throw new AppError(409, "Only an issued letter can be revised.");
   if (app.status === S.COE_ISSUED || app.payment_confirmed_at) throw new AppError(409, "Payment has been confirmed, so the letter can no longer be changed.");
   await withTransaction(async (client) => {
-    await repo.supersedeLetter(client, l.id);
+    await repo.supersedeLetter(client, l.id, { reason: String(reason).trim(), userId: actor.id });
     await repo.insertLetter(client, { appId: id, version: l.version + 1, body: l.body, tuition: l.tuition_fee, material: l.material_fee, enrolment: l.enrolment_fee, details: l.details, schedule: l.schedule, userId: actor.id });
-    await repo.log(client, { appId: id, from: app.status, to: app.status, actorId: actor.id, note: `Letter of Offer version ${l.version} withdrawn for revision` });
-    await audit.log({ actorId: actor.id, action: "student_application.letter_revised", entityType: "student_application", entityId: id, ...ctx }, client);
+    await repo.log(client, { appId: id, from: app.status, to: app.status, actorId: actor.id, note: `Letter of Offer version ${l.version} withdrawn for revision: ${String(reason).trim()}` });
+    await audit.log({ actorId: actor.id, action: "student_application.letter_revised", entityType: "student_application", entityId: id, metadata: { version: l.version, reason: String(reason).trim() }, ...ctx }, client);
   });
 }
 
@@ -247,8 +248,9 @@ async function confirmPayment(actor, id, { note }, ctx) {
     await repo.log(client, { appId: id, from: app.status, to: app.status, actorId: actor.id, note: "Payment confirmed" });
     await audit.log({ actorId: actor.id, action: "student_application.payment_confirmed", entityType: "student_application", entityId: id, after: { note }, ...ctx }, client);
   });
+  const custom = (await main.config()).email_text;
   for (const u of await taskRepo.usersWithRoles([ROLES.COE_ADMIN])) {
-    email.sendStudentAppReadyForCoe({ to: u.email, firstName: u.first_name, ref: app.ref_no, studentName: main.studentName(app), link: `${env.frontendUrl}/coms/applications/${id}` });
+    email.sendStudentAppReadyForCoe({ custom, to: u.email, firstName: u.first_name, ref: app.ref_no, studentName: main.studentName(app), link: `${env.frontendUrl}/coms/applications/${id}` });
   }
 }
 async function recordCoe(actor, id, body, ctx) {
@@ -306,6 +308,20 @@ async function outputs(app) {
   if (app.voe_file_id) list.push({ kind: "voe", label: "Verification of Enrolment", at: app.voe_issued_at });
   return list;
 }
+async function history(actor, id) {
+  if (!APP_PERMS.read.includes(actor.role)) throw new AppError(403, "You do not have permission to do that.");
+  await load(id);
+  return repo.letterHistory(id);
+}
+async function openVersion(actor, id, letterId, ctx) {
+  if (!APP_PERMS.read.includes(actor.role)) throw new AppError(403, "You do not have permission to do that.");
+  const app = await load(id);
+  const l = await repo.letterById(id, letterId);
+  const f = l && l.file_id && (await repo.fileOf(l.file_id));
+  if (!f || !(await storage.exists(f.storage_key))) throw new AppError(404, "File not found.");
+  await audit.log({ actorId: actor.id, action: "coms.file_downloaded", entityType: "file", entityId: f.id, metadata: { kind: "letter_of_offer", version: l.version, application: app.ref_no }, ...ctx });
+  return { stream: storage.createReadStream(f.storage_key), name: f.original_name, mime: f.mime_type, size: f.size_bytes };
+}
 async function openOutput(actor, id, kind, ctx) {
   const app = await load(id);
   if (actor.role === ROLES.AGENT) {
@@ -320,4 +336,4 @@ async function openOutput(actor, id, kind, ctx) {
   return { stream: storage.createReadStream(f.storage_key), name: f.original_name, mime: f.mime_type, size: f.size_bytes };
 }
 
-module.exports = { letterWarnings, course, offerData, defaultDetails, defaultSchedule, checkSchedule, prepareLetter, saveLetter, issueLetter, reviseLetter, confirmPayment, recordCoe, issueVoe, outputs, openOutput, variables };
+module.exports = { letterWarnings, course, offerData, defaultDetails, defaultSchedule, checkSchedule, prepareLetter, saveLetter, issueLetter, reviseLetter, history, openVersion, confirmPayment, recordCoe, issueVoe, outputs, openOutput, variables };

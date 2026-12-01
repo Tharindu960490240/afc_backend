@@ -271,3 +271,18 @@ Agents submit students through the portal only. AFC assesses within 5 working da
 **Waiting for AFC** (set in the settings or the Courses screen, no code change): the Letter of Offer is now loaded from AFC's own document (see below), but its signer, the yellow-highlighted clauses and the confirmed tick still need AFC's sign-off; the VoE wording; the pre-enrolment pack wording; privacy and consent wording; the GS form and Credit Transfer/RPL form (upload on the settings screen); intake dates and English score minimums (not enforced yet); financial evidence rules; who assesses and who manages; how payment is confirmed; whether students get a login (today they only receive emails).
 
 Demo data: `npm run seed:demo` adds six sample applications for the Golden Gate demo agent (received, under review and due, waiting for the agent, offer with a draft letter, not offered, and one with all three flags). `npm run seed:demo -- --remove` removes them.
+
+
+## Public agents API (migration 028)
+
+`GET /api/public/agents`, `/api/public/agents/filters` and `/api/public/agents/:id` let AFC's website list agents. No sign-in; only Active agents that staff switched on under "Website listing" are returned, with a fixed set of safe fields. Full description: `docs/PUBLIC_API.md`.
+
+
+## More Phase 5 tools (migrations 029 and 030)
+
+- **Possible duplicates.** On submit, an application is flagged when another one has the same passport number, or the same name and date of birth (any agent). Staff see the matches on the application and under "Needs a closer look"; the agent is not told and nothing is blocked. The matching applications are listed live on the staff detail (`duplicates`).
+- **Letters.** Revising an issued letter now needs a reason. The old version stays in the history (`GET /student-applications/staff/:id/letters`, and `/letters/:letterId/file` to open an old PDF).
+- **Report.** `GET /student-applications/staff/report?from&to` gives counts, average days to decision and the on-time rate by agent, course, campus and month. `report.csv?group=agent|course|campus|month` exports one table. Screen: Application report.
+- **Emails.** The wording of the student-application emails (`services/studentEmailText.js`) can be changed on the Application settings screen (`email_text`); unchanged parts keep the built-in wording. The "Letter ready" style messages are still fixed.
+- **Draft reminders.** The daily job emails an agent whose draft has not changed for `draft_reminder_days` (default 7, 0 turns it off), then again every that many days (drafts older than 60 days are left alone).
+- **Staff notes** (`/staff/:id/notes`, kept 7 years, never shown to agents) and **accept all documents** (`/staff/:id/documents/accept-all`).

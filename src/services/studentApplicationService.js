@@ -19,7 +19,7 @@ const v = require("../validators/studentApplication");
 
 const S = APP_STATUS;
 const EDITABLE = [S.DRAFT, S.INFO_REQUESTED];
-const DEFAULTS = { loo_template: "", loo_conditions: "", loo_signer_name: "", loo_signer_title: "", loo_accepting: "", loo_terms: "", loo_instalments: { count: 5, every_weeks: 10 }, loo_campus_locations: {}, voe_template: "", letters_confirmed: false, loo_open_points: [], intake_dates: {}, docs_deadline_hours: 24, assessment_working_days: 5, declaration_items: [], privacy_notice: "", agent_not_signed_text: "", pre_enrolment_text: "" };
+const DEFAULTS = { loo_template: "", loo_conditions: "", loo_signer_name: "", loo_signer_title: "", loo_accepting: "", loo_terms: "", loo_instalments: { count: 5, every_weeks: 10 }, loo_campus_locations: {}, voe_template: "", letters_confirmed: false, loo_open_points: [], intake_dates: {}, email_text: {}, draft_reminder_days: 7, docs_deadline_hours: 24, assessment_working_days: 5, declaration_items: [], privacy_notice: "", agent_not_signed_text: "", pre_enrolment_text: "" };
 const fieldErrors = (errors, message = "Please check the highlighted fields.") => new AppError(400, message, { errors });
 const need = (actor, perm) => { if (!APP_PERMS[perm].includes(actor.role)) throw new AppError(403, "You do not have permission to do that."); };
 const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "item";
@@ -255,9 +255,10 @@ async function submit(user, id, ctx) {
   const due = first ? await calendar.addBusinessDays(today, Number(cfg.assessment_working_days)) : app.assessment_due;
   const to = first ? S.RECEIVED : S.UNDER_REVIEW;
 
+  const duplicate = (await repo.findDuplicates(app)).length > 0;
   const ref = await withTransaction(async (client) => {
     const refNo = app.ref_no || (await repo.nextRef(client));
-    await repo.markSubmitted(client, id, { status: to, ref: refNo, late, transfer, credit: (d.credit || {}).apply === true, due });
+    await repo.markSubmitted(client, id, { status: to, ref: refNo, late, transfer, credit: (d.credit || {}).apply === true, due, duplicate });
     await repo.log(client, { appId: id, from: app.status, to, actorId: user.id, note: first ? "Submitted by the agent" : "Agent replied to the request for information" });
     await audit.log({ actorId: user.id, action: first ? "student_application.submitted" : "student_application.resubmitted", entityType: "student_application", entityId: id, metadata: { ref: refNo, late }, ...ctx }, client);
     return refNo;
@@ -269,15 +270,17 @@ async function submit(user, id, ctx) {
 }
 
 async function notifySubmitted(app, agent, user) {
+  const custom = (await config()).email_text;
   const person = await taskRepo.userById(user.id);
   const dueText = app.assessment_due ? new Date(`${app.assessment_due}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "";
-  const base = { ref: app.ref_no, studentName: studentName(app), courseName: courseTitle(app), campusName: app.campus_name, dueText, agentName: agent.legal_name };
+  const base = { ref: app.ref_no, studentName: studentName(app), courseName: courseTitle(app), campusName: app.campus_name, dueText, agentName: agent.legal_name, custom };
   email.sendStudentAppReceived({ ...base, to: person.email, firstName: person.first_name, forStudent: false, link: `${env.frontendUrl}/agent/applications/${app.id}` });
   if (app.student_email) email.sendStudentAppReceived({ ...base, to: app.student_email, firstName: app.student_given_names || "there", forStudent: true });
   const flags = [];
   if (app.late_submission) flags.push("submitted more than 24 hours after the agent received the documents");
   if (app.needs_transfer_review) flags.push("the student may be inside 12 months of a principal course with another provider (National Code Standard 7)");
   if (app.wants_credit) flags.push("the student wants to apply for RPL or credit transfer");
+  if (app.possible_duplicate) flags.push("this student may already have another application (same passport number, or same name and date of birth)");
   let staff = await taskRepo.usersWithRoles([ROLES.ADMISSIONS]);
   if (!staff.length) staff = await taskRepo.usersWithRoles([ROLES.DIRECTOR, ROLES.ADMIN]);
   for (const u of staff) email.sendStudentAppToStaff({ ...base, to: u.email, firstName: u.first_name, flags, link: `${env.frontendUrl}/coms/applications/${app.id}` });
@@ -295,7 +298,7 @@ async function openForm(actor, formId, ctx) {
 async function adminGet(actor) {
   need(actor, "settings");
   const [cfg, types, forms] = await Promise.all([config(), repo.docTypes(), repo.forms({ activeOnly: false })]);
-  return { settings: Object.fromEntries(["declaration_items", "privacy_notice", "agent_not_signed_text", "pre_enrolment_text", "docs_deadline_hours", "assessment_working_days", "loo_template", "loo_conditions", "loo_signer_name", "loo_signer_title", "loo_accepting", "loo_terms", "loo_instalments", "loo_campus_locations", "voe_template", "letters_confirmed", "loo_open_points", "intake_dates"].map((k) => [k, cfg[k]])), doc_types: types, forms };
+  return { settings: Object.fromEntries(["declaration_items", "privacy_notice", "agent_not_signed_text", "pre_enrolment_text", "docs_deadline_hours", "assessment_working_days", "loo_template", "loo_conditions", "loo_signer_name", "loo_signer_title", "loo_accepting", "loo_terms", "loo_instalments", "loo_campus_locations", "voe_template", "letters_confirmed", "loo_open_points", "intake_dates", "email_text", "draft_reminder_days"].map((k) => [k, cfg[k]])), email_defaults: require("./studentEmailText").DEFAULTS, doc_types: types, forms };
 }
 async function adminSaveSettings(actor, body, ctx) {
   need(actor, "settings");

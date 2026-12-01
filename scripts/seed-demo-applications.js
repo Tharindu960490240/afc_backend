@@ -87,12 +87,20 @@ async function seed() {
     credit: { apply: true }, confirmations: { pre_enrolment_sent: true, agent_not_signed: true, docs_received_on: iso(-4) },
   });
   await pool.query(`UPDATE student_applications SET submitted_at = now() - interval '2 days' WHERE id IN ($1,$2)`, [a1, a6]);
-  return 6;
+  // 7 the same student sent in again (same passport): flagged as a possible duplicate for staff
+  const a7 = await make(people[0], course("ICT50220"), mel);
+  await pool.query(`UPDATE student_applications SET submitted_at = now() - interval '1 day' WHERE id = $1`, [a7]);
+  await pool.query(`INSERT INTO student_app_notes (application_id, author_id, body) VALUES ($1,$2,$3)`, [a7, admissions.id, "Same passport as the Diploma of Leadership application. Asking the agent which course the student wants."]);
+  // a draft the agent started and left alone (the reminder email picks it up)
+  const d8 = (await apps.createDraft(user, {})).id;
+  await apps.saveDraft(user, d8, { data: form(course("SIT50422"), mel, { ...people[2], given: "Ling", surname: "Zhou", passport: "E1234009", dob: "2000-01-15" }) }, {});
+  await pool.query(`UPDATE student_applications SET updated_at = now() - interval '9 days' WHERE id = $1`, [d8]);
+  return 8;
 }
 
 // removes the sample applications (they are 7-year records, so the guards are lifted only for demo agents)
 async function remove() {
-  const keep = ["student_applications", "application_documents", "application_status_log", "letters_of_offer"];
+  const keep = ["student_applications", "application_documents", "application_status_log", "letters_of_offer", "student_app_notes"];
   const demo = "(SELECT id FROM agents WHERE email LIKE '%@demo.example')";
   const storage = require("../src/services/fileStorage");
   for (const t of keep) await pool.query(`ALTER TABLE ${t} DISABLE TRIGGER USER`);
@@ -100,6 +108,7 @@ async function remove() {
     const files = (await pool.query(`SELECT f.id, f.storage_key FROM application_documents d JOIN coms_files f ON f.id = d.file_id WHERE d.application_id IN (SELECT id FROM student_applications WHERE agent_id IN ${demo})`)).rows;
     const appIds = `(SELECT id FROM student_applications WHERE agent_id IN ${demo})`;
     files.push(...(await pool.query(`SELECT f.id, f.storage_key FROM coms_files f WHERE f.id IN (SELECT file_id FROM letters_of_offer WHERE application_id IN ${appIds} AND file_id IS NOT NULL) OR f.id IN (SELECT coe_file_id FROM student_applications WHERE id IN ${appIds}) OR f.id IN (SELECT voe_file_id FROM student_applications WHERE id IN ${appIds})`)).rows);
+    await pool.query(`DELETE FROM student_app_notes WHERE application_id IN ${appIds}`);
     await pool.query(`DELETE FROM letters_of_offer WHERE application_id IN ${appIds}`);
     await pool.query(`DELETE FROM application_status_log WHERE application_id IN (SELECT id FROM student_applications WHERE agent_id IN ${demo})`);
     await pool.query(`DELETE FROM application_documents WHERE application_id IN (SELECT id FROM student_applications WHERE agent_id IN ${demo})`);

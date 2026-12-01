@@ -42,12 +42,20 @@ const then = (fn) => asyncHandler(async (req, res) => { await fn(req); ok(res, a
 const prepareLetter = then((req) => letters.prepareLetter(req.user, req.params.id, clientInfo(req)));
 const saveLetter = then((req) => letters.saveLetter(req.user, req.params.id, req.body, clientInfo(req)));
 const issueLetter = then((req) => letters.issueLetter(req.user, req.params.id, clientInfo(req)));
-const reviseLetter = then((req) => letters.reviseLetter(req.user, req.params.id, clientInfo(req)));
+const reportSvc = require("../services/studentReportService");
+const report = asyncHandler(async (req, res) => ok(res, await reportSvc.summary(req.query)));
+const reportCsv = asyncHandler(async (req, res) => require("../utils/csv").sendCsv(res, `student-applications-by-${req.query.group || "agent"}`, await reportSvc.csv(req.query.group || "agent", req.query)));
+const acceptAll = then((req) => review.acceptAllDocuments(req.user, req.params.id, clientInfo(req)));
+const notes = asyncHandler(async (req, res) => ok(res, await review.notesList(req.user, req.params.id)));
+const addNote = asyncHandler(async (req, res) => ok(res, await review.addNote(req.user, req.params.id, req.body, clientInfo(req)), 201));
+const reviseLetter = then((req) => letters.reviseLetter(req.user, req.params.id, req.body, clientInfo(req)));
+const letterHistory = asyncHandler(async (req, res) => ok(res, await letters.history(req.user, req.params.id)));
+const letterVersionDownload = asyncHandler(async (req, res) => send(res, await letters.openVersion(req.user, req.params.id, req.params.letterId, clientInfo(req))));
 const confirmPayment = then((req) => letters.confirmPayment(req.user, req.params.id, req.body, clientInfo(req)));
 const recordCoe = then((req) => letters.recordCoe(req.user, req.params.id, req.body, clientInfo(req)));
 const issueVoe = then((req) => letters.issueVoe(req.user, req.params.id, clientInfo(req)));
 const outputDownload = asyncHandler(async (req, res) => send(res, await letters.openOutput(req.user, req.params.id, req.params.kind, clientInfo(req))));
 
 module.exports = {
-  prepareLetter, saveLetter, issueLetter, reviseLetter, confirmPayment, recordCoe, issueVoe, outputDownload,
+  report, reportCsv, acceptAll, notes, addNote, prepareLetter, saveLetter, issueLetter, reviseLetter, letterHistory, letterVersionDownload, confirmPayment, recordCoe, issueVoe, outputDownload,
   queue, detail, startReview, reviewDoc, requestInfo, decide, withdraw, config, listMine, create, getMine, save, discard, addDoc, removeDoc, docDownload, submit, formDownload, adminGet, adminSettings, adminDocTypes, adminUploadForm, adminToggleForm };

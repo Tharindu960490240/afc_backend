@@ -37,7 +37,7 @@ async function queue(actor, { status, q, attention }) {
   const out = [];
   for (const r of rows) {
     out.push({
-      ...main.summaryRow(r), agent: r.agent_name, late_submission: r.late_submission, needs_transfer_review: r.needs_transfer_review, wants_credit: r.wants_credit,
+      ...main.summaryRow(r), agent: r.agent_name, late_submission: r.late_submission, possible_duplicate: r.possible_duplicate, needs_transfer_review: r.needs_transfer_review, wants_credit: r.wants_credit,
       ...(await clock(r)),
     });
   }
@@ -52,6 +52,7 @@ async function detail(actor, id) {
     ...(await main.shape(app)), can_edit: false, ...(await clock(app)),
     agent: agent ? { id: agent.id, legal_name: agent.legal_name, country: agent.country, status: agent.status } : null,
     can_assess: APP_PERMS.assess.includes(actor.role) && OPEN.includes(app.status),
+    duplicates: (await repo.findDuplicates(app)).map((d) => ({ id: d.id, ref_no: d.ref_no, status: d.status, student: `${d.student_given_names} ${d.student_surname}`.trim(), agent_name: d.agent_name, same_agent: d.agent_id === app.agent_id, matched_on: d.matched_on })),
     ...(await stage(app, actor)),
     can_review_docs: APP_PERMS.assess.includes(actor.role) && [S.RECEIVED, S.UNDER_REVIEW, S.INFO_REQUESTED].includes(app.status),
   };
@@ -96,7 +97,8 @@ const agentPeople = async (app) => {
 };
 async function tellAgent(app, fn, payload) {
   const { user } = await agentPeople(app);
-  if (user) fn({ to: user.email, firstName: user.first_name, ref: app.ref_no, studentName: `${app.student_given_names || ""} ${app.student_surname || ""}`.trim(), ...payload, link: `${env.frontendUrl}/agent/applications/${app.id}` });
+  const custom = (await main.config()).email_text;
+  if (user) fn({ to: user.email, firstName: user.first_name, ref: app.ref_no, studentName: `${app.student_given_names || ""} ${app.student_surname || ""}`.trim(), custom, ...payload, link: `${env.frontendUrl}/agent/applications/${app.id}` });
 }
 
 async function startReview(actor, id, ctx) {
@@ -119,6 +121,34 @@ async function reviewDocument(actor, id, docId, { status, note }, ctx) {
     await audit.log({ actorId: actor.id, action: `student_application.document_${status}`, entityType: "student_application", entityId: id, after: { kind: d.kind, note }, ...ctx }, client);
   });
   return detail(actor, id);
+}
+
+async function acceptAllDocuments(actor, id, ctx) {
+  need(actor, "assess");
+  const app = await load(id);
+  if (![S.RECEIVED, S.UNDER_REVIEW, S.INFO_REQUESTED].includes(app.status)) throw new AppError(409, "This application is no longer being reviewed.");
+  let n = 0;
+  await withTransaction(async (client) => {
+    n = (await repo.acceptReceivedDocs(client, id, actor.id)).rowCount;
+    if (n) await audit.log({ actorId: actor.id, action: "student_application.documents_accepted_all", entityType: "student_application", entityId: id, after: { count: n }, ...ctx }, client);
+  });
+  if (!n) throw new AppError(409, "There are no documents waiting to be checked.");
+  return detail(actor, id);
+}
+
+async function notesList(actor, id) {
+  need(actor, "read");
+  await load(id);
+  return repo.notes(id);
+}
+async function addNote(actor, id, { body }, ctx) {
+  need(actor, "read");
+  await load(id);
+  await withTransaction(async (client) => {
+    await repo.addNote(client, id, actor.id, body);
+    await audit.log({ actorId: actor.id, action: "student_application.note_added", entityType: "student_application", entityId: id, ...ctx }, client);
+  });
+  return repo.notes(id);
 }
 
 async function requestInfo(actor, id, { note }, ctx) {
@@ -151,8 +181,26 @@ async function withdraw(actor, id, { reason }, ctx) {
   return detail(actor, id);
 }
 
+// Daily: agents who started an application and left it get a reminder every few days (0 turns it off).
+async function runDraftReminders() {
+  const cfg = await main.config();
+  const days = Number(cfg.draft_reminder_days) || 0;
+  if (!days) return 0;
+  let n = 0;
+  for (const a of await repo.draftsToRemind(days)) {
+    const u = a.created_by ? await taskRepo.userById(a.created_by) : null;
+    if (!u || u.status !== "active") continue;
+    const waited = Math.max(days, Math.floor((Date.now() - new Date(a.updated_at).getTime()) / 86400000));
+    email.sendStudentAppDraftReminder({ custom: cfg.email_text, to: u.email, firstName: u.first_name, ref: a.ref_no, studentName: `${a.student_given_names || ""} ${a.student_surname || ""}`.trim() || "a student", days: waited, link: `${env.frontendUrl}/agent/applications/${a.id}` });
+    await repo.markDraftReminded(a.id);
+    n++;
+  }
+  return n;
+}
+
 // Daily: the day-4 alert. When one working day is left and nothing is decided, the managers are told once.
 async function runAlerts() {
+  const custom = (await main.config()).email_text;
   const managers = await (async () => {
     const d = await taskRepo.usersWithRoles([ROLES.DIRECTOR]);
     return d.length ? d : taskRepo.usersWithRoles([ROLES.ADMIN]);
@@ -162,7 +210,7 @@ async function runAlerts() {
   for (const a of await repo.dueForAlert()) {
     if ((await calendar.businessDaysBetween(today, a.assessment_due)) > 1) continue;
     for (const u of managers) {
-      email.sendStudentAppDueAlert({ to: u.email, firstName: u.first_name, ref: a.ref_no, studentName: `${a.student_given_names} ${a.student_surname}`, agentName: a.agent_name, dueText: niceDate(a.assessment_due), link: `${env.frontendUrl}/coms/applications/${a.id}` });
+      email.sendStudentAppDueAlert({ custom, to: u.email, firstName: u.first_name, ref: a.ref_no, studentName: `${a.student_given_names} ${a.student_surname}`, agentName: a.agent_name, dueText: niceDate(a.assessment_due), link: `${env.frontendUrl}/coms/applications/${a.id}` });
     }
     await repo.markAlerted(a.id);
     n++;
@@ -170,4 +218,4 @@ async function runAlerts() {
   return n;
 }
 
-module.exports = { queue, detail, startReview, reviewDocument, requestInfo, decide, withdraw, runAlerts };
+module.exports = { queue, detail, startReview, reviewDocument, requestInfo, decide, withdraw, runAlerts, runDraftReminders, acceptAllDocuments, notesList, addNote };

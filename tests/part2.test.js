@@ -1806,12 +1806,30 @@ test("student applications: Letter of Offer, payment, CoE record and Verificatio
   assert.equal(Buffer.from(await dl.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
   assert.equal((await other.as("GET", `/api/student-applications/${id}/files/letter`)).status, 404, "another agent cannot download it");
 
+  // the issued letter can be withdrawn and reissued; the first version stays in the history
+  assert.equal((await post(S("/letter/revise"), "director")).status, 400, "a reason is required");
+  assert.equal((await post(S("/letter/revise"), "admissions", { reason: "Fees changed" })).status, 403);
+  const revised = await post(S("/letter/revise"), "director", { reason: "Start date moved" });
+  assert.equal(revised.status, 200);
+  assert.equal(revised.body.data.letter.status, "draft");
+  assert.equal(revised.body.data.letter.version, 2);
+  assert.equal((await ag.as("GET", `/api/student-applications/${id}/files/letter`)).status, 404, "the agent cannot open a withdrawn letter");
+  const hist = (await get(S("/letters"), "admissions")).body.data;
+  assert.deepEqual(hist.map((h) => h.status), ["draft", "superseded"]);
+  assert.equal(hist[1].withdrawn_reason, "Start date moved");
+  const oldPdf = await fetch(`${base}${S(`/letters/${hist[1].id}/file`)}`, { headers: { Authorization: `Bearer ${T.admissions}` } });
+  assert.equal(oldPdf.status, 200, "the withdrawn version can still be opened by staff");
+  assert.equal(Buffer.from(await oldPdf.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
+  assert.equal((await ag.as("GET", `/api/student-applications/${id}/letters`)).status, 404, "agents have no history route");
+  assert.equal((await post(S("/letter/issue"), "director")).status, 200, "version 2 is issued");
+  assert.equal((await ag.as("GET", `/api/student-applications/${id}/files/letter`)).status, 200);
+
   // payment, then the CoE
   assert.equal((await post(S("/coe"), "coe", { coe_number: "E0123456789", issued_on: "2026-01-01" })).status, 409, "no CoE before payment");
   assert.equal((await post(S("/payment"), "coe", {})).status, 403, "the CoE administrator does not confirm payment");
   assert.equal((await post(S("/payment"), "accounts", { note: "Receipt 4411" })).status, 200);
   assert.equal((await post(S("/payment"), "accounts", {})).status, 409, "only once");
-  assert.equal((await post(S("/letter/revise"), "director")).status, 409, "the letter is fixed once payment is in");
+  assert.equal((await post(S("/letter/revise"), "director", { reason: "Too late" })).status, 409, "the letter is fixed once payment is in");
   assert.equal((await post(S("/coe"), "accounts", { coe_number: "E0123456789", issued_on: "2026-01-01" })).status, 403);
   assert.equal((await post(S("/coe"), "coe", { coe_number: "x", issued_on: "2026-01-01" })).status, 400);
   assert.equal((await post(S("/coe"), "coe", { coe_number: "E0123456789", issued_on: "2999-01-01" })).status, 400, "a future date");
@@ -1838,6 +1856,8 @@ test("student applications: Letter of Offer, payment, CoE record and Verificatio
 
 // ---------- Phase 5: intake dates per campus ----------
 test("student applications: intake dates limit the start date when AFC sets them", async () => {
+  await pool.query("UPDATE student_app_settings SET value = '{}'::jsonb WHERE key = 'intake_dates'");
+  await pool.query("UPDATE student_app_settings SET value = '{}'::jsonb WHERE key = 'email_text'");
   const ag = await agentWithLogin("Student Intake One", "a@studentintake1.in", "active");
   await finishModules(ag);
   const pp = (await ag.as("GET", "/api/agent-application/online-induction")).body.data.pp;
@@ -1864,5 +1884,74 @@ test("student applications: intake dates limit the start date when AFC sets them
 
   await put("/api/student-applications/settings", "admin", { ...settings, intake_dates: { Melbourne: [start] } });
   assert.equal((await ag.as("POST", `/api/student-applications/${id}/submit`)).status, 200, "an intake date is accepted");
+
+  // the same student again (same passport, name and date of birth) is flagged for staff, not blocked
+  const id2 = (await ag.as("POST", "/api/student-applications")).body.data.id;
+  await ag.as("PUT", `/api/student-applications/${id2}`, { data: form });
+  for (const t of cfg.doc_types.filter((x) => x.required)) await ag.as("POST", `/api/student-applications/${id2}/documents`, { kind: t.key, file: pdf() });
+  assert.equal((await ag.as("POST", `/api/student-applications/${id2}/submit`)).status, 200);
+  const dupView = (await get(`/api/student-applications/staff/${id2}`, "admissions")).body.data;
+  const dup = dupView.duplicates.find((d) => d.id === id);
+  assert.ok(dup, "the earlier application is listed");
+  assert.equal(dup.matched_on, "passport");
+  assert.equal(dup.same_agent, true);
+  assert.ok(dupView.duplicates.length <= 10);
+  const flagged = (await get("/api/student-applications/staff?attention=1", "admissions")).body.data.rows;
+  assert.ok(flagged.find((r) => r.id === id2 && r.possible_duplicate === true), "it appears under 'needs a closer look'");
+  assert.equal((await ag.as("GET", `/api/student-applications/${id2}`)).body.data.duplicates, undefined, "agents are not shown other applications");
+
+  // the report for managers
+  const rep = (await get("/api/student-applications/staff/report", "director")).body.data;
+  assert.ok(rep.total.submitted >= 2);
+  const mine = rep.groups.agent.find((g) => /Student Intake One/.test(g.label));
+  assert.equal(mine.submitted, 2);
+  assert.ok(mine.duplicates >= 1);
+  assert.ok(rep.groups.month.length >= 1 && rep.groups.course.length >= 1 && rep.groups.campus.length >= 1);
+  assert.equal((await get("/api/student-applications/staff/report?from=2999-01-01", "director")).body.data.total.submitted, 0);
+  assert.equal((await get("/api/student-applications/staff/report?from=nope", "director")).status, 400);
+  assert.equal((await ag.as("GET", "/api/student-applications/staff/report")).status, 403, "agents cannot see the report");
+  const csvRes = await fetch(`${base}/api/student-applications/staff/report.csv?group=agent`, { headers: { Authorization: `Bearer ${T.director}` } });
+  assert.equal(csvRes.status, 200);
+  const csvBytes = Buffer.from(await csvRes.arrayBuffer());
+  assert.deepEqual([...csvBytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], "Excel can read it as UTF-8");
+  assert.match(csvBytes.toString("utf8").slice(1), /^Agent,Submitted,Offered/);
+
+  // checking every document at once, and internal notes
+  assert.equal((await post(`/api/student-applications/staff/${id2}/documents/accept-all`, "accounts")).status, 403);
+  const accepted = await post(`/api/student-applications/staff/${id2}/documents/accept-all`, "admissions");
+  assert.equal(accepted.status, 200);
+  assert.ok(accepted.body.data.documents.every((d) => d.status === "accepted"), "everything waiting is now accepted");
+  assert.equal((await post(`/api/student-applications/staff/${id2}/documents/accept-all`, "admissions")).status, 409, "nothing left to accept");
+  assert.equal((await post(`/api/student-applications/staff/${id2}/notes`, "accounts", { body: "x" })).status, 400);
+  assert.equal((await post(`/api/student-applications/staff/${id2}/notes`, "accounts", { body: "Spoke to the agent about fees" })).status, 201);
+  const notes = (await get(`/api/student-applications/staff/${id2}/notes`, "admissions")).body.data;
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].author, /Accounts/);
+  assert.equal((await ag.as("GET", `/api/student-applications/staff/${id2}/notes`)).status, 403, "agents never see staff notes");
+
+  // reminders for drafts an agent has left alone, and AFC's own email wording
+  const draftId = (await ag.as("POST", "/api/student-applications")).body.data.id;
+  await ag.as("PUT", `/api/student-applications/${draftId}`, { data: { ...form, student: { ...form.student, given_names: "Drafty", surname: "Person" } } });
+  const review = require("../src/services/studentReviewService");
+  await pool.query("UPDATE student_applications SET updated_at = now() - interval '10 days' WHERE id = $1", [draftId]);
+  assert.ok((await review.runDraftReminders()) >= 1, "a draft left for 10 days gets a reminder (the default is 7)");
+  assert.ok(mails("a@studentintake1.in", /not finished/).length >= 1, "the agent is reminded");
+  assert.equal(await review.runDraftReminders(), 0, "only once in that period");
+  await put("/api/student-applications/settings", "admin", { ...settings, draft_reminder_days: 0, intake_dates: {} });
+  await pool.query("UPDATE student_applications SET draft_reminded_at = NULL WHERE id = $1", [draftId]);
+  assert.equal(await review.runDraftReminders(), 0, "0 days turns reminders off");
+
+  const emailText = { decision_offer: { subject: "Good news for {{student_name}}", body: "Custom wording for {{ref}}." } };
+  assert.equal((await put("/api/student-applications/settings", "admin", { ...settings, email_text: { nonsense: { body: "x" } } })).status, 400);
+  assert.equal((await put("/api/student-applications/settings", "admin", { ...settings, email_text: emailText, intake_dates: {} })).status, 200);
+  assert.ok((await get("/api/student-applications/settings", "admin")).body.data.email_defaults.decision_offer.subject, "the editor gets the default wording");
+  const cfgNow = (await require("../src/services/studentApplicationService").config()).email_text;
+  require("../src/services/emailService").sendStudentAppDecision({ to: "wording@test.in", firstName: "W", ref: "R1", studentName: "Sam Lee", offered: true, link: "http://x", custom: cfgNow });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(mails("wording@test.in", /Good news for Sam Lee/).length === 1, "AFC's subject is used");
+  require("../src/services/emailService").sendStudentAppDecision({ to: "default@test.in", firstName: "W", ref: "R1", studentName: "Sam Lee", offered: true, link: "http://x", custom: {} });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(mails("default@test.in", /Decision: offer to be issued for Sam Lee/).length, 1, "the default wording is used when nothing is set");
+  await put("/api/student-applications/settings", "admin", { ...settings, email_text: {}, intake_dates: {} });
   await put("/api/student-applications/settings", "admin", { ...settings, intake_dates: {} });
 });

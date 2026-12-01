@@ -22,9 +22,14 @@ router.get("/forms/:formId/download", limits.sensitive, validate(v.formParams, "
 // staff (every staff role can read; the controller checks who may assess)
 const staff = requireRole(...STAFF_ROLES);
 router.get("/staff", staff, validate(v.reviewQuery, "query"), ctrl.queue);
+router.get("/staff/report", staff, validate(v.reportQuery, "query"), ctrl.report);
+router.get("/staff/report.csv", staff, limits.sensitive, validate(v.reportQuery, "query"), ctrl.reportCsv);
 router.get("/staff/:id", staff, validate(v.idParam, "params"), ctrl.detail);
 router.post("/staff/:id/start-review", staff, validate(v.idParam, "params"), ctrl.startReview);
 router.post("/staff/:id/documents/:docId/review", staff, validate(v.docParams, "params"), validate(v.docReviewBody), ctrl.reviewDoc);
+router.post("/staff/:id/documents/accept-all", staff, validate(v.idParam, "params"), ctrl.acceptAll);
+router.get("/staff/:id/notes", staff, validate(v.idParam, "params"), ctrl.notes);
+router.post("/staff/:id/notes", staff, validate(v.idParam, "params"), validate(v.noteBody), ctrl.addNote);
 router.post("/staff/:id/request-info", staff, validate(v.idParam, "params"), validate(v.infoBody), ctrl.requestInfo);
 router.post("/staff/:id/decision", staff, validate(v.idParam, "params"), validate(v.decisionBody), ctrl.decide);
 router.post("/staff/:id/withdraw", staff, validate(v.idParam, "params"), validate(v.withdrawBody), ctrl.withdraw);
@@ -32,7 +37,9 @@ router.post("/staff/:id/withdraw", staff, validate(v.idParam, "params"), validat
 router.post("/staff/:id/letter", staff, validate(v.idParam, "params"), ctrl.prepareLetter);
 router.put("/staff/:id/letter", staff, validate(v.idParam, "params"), validate(v.letterBody), ctrl.saveLetter);
 router.post("/staff/:id/letter/issue", staff, limits.sensitive, validate(v.idParam, "params"), ctrl.issueLetter);
-router.post("/staff/:id/letter/revise", staff, validate(v.idParam, "params"), ctrl.reviseLetter);
+router.post("/staff/:id/letter/revise", staff, validate(v.idParam, "params"), validate(v.reviseBody), ctrl.reviseLetter);
+router.get("/staff/:id/letters", staff, validate(v.idParam, "params"), ctrl.letterHistory);
+router.get("/staff/:id/letters/:letterId/file", staff, limits.sensitive, validate(v.letterVersion, "params"), ctrl.letterVersionDownload);
 router.post("/staff/:id/payment", staff, validate(v.idParam, "params"), validate(v.paymentBody), ctrl.confirmPayment);
 router.post("/staff/:id/coe", staff, limits.sensitive, validate(v.idParam, "params"), validate(v.coeBody), ctrl.recordCoe);
 router.post("/staff/:id/voe", staff, limits.sensitive, validate(v.idParam, "params"), ctrl.issueVoe);

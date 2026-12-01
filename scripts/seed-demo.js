@@ -372,6 +372,9 @@ async function main() {
     await pool.query(
       `INSERT INTO marketing_broadcasts (kind, subject, body, status, drafted_by) VALUES ('policy','[Demo] Updated complaints policy','We have updated our complaints and appeals policy. The new version is on the AFC website.\n\nPlease use the current version when you talk to students.','draft',$1)`, [marketing]);
   }
+  // two active demo agents are listed on the (public) website API, one with contact details shown
+  await pool.query(`UPDATE agents SET listed_on_website = true, website_city = 'Shanghai', website_summary = 'Helping students from China study in Australia since 2015.', show_contact_on_website = true WHERE email = 'goldengate@demo.example' AND status = 'active'`);
+  await pool.query(`UPDATE agents SET listed_on_website = true, website_city = 'Jakarta', website_summary = 'Study in Australia counselling for students in Indonesia.' WHERE email = 'sunrise@demo.example' AND status = 'active'`);
   const demoApps = await require("./seed-demo-applications").seed().catch((e) => { console.log("Could not add the demo student applications:", e.message); return 0; });
   if (demoApps) console.log(`Added ${demoApps} demo student applications.`);
   console.log(`Added ${added} demo agents. Their emails end in @demo.example. Remove with: npm run seed:demo -- --remove`);

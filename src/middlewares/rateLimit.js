@@ -18,5 +18,6 @@ module.exports = {
   forgotPassword: make(60 * MIN, 6, "Too many reset requests. Please try again later."),
   tokenLookup: make(15 * MIN, 60, "Too many attempts. Please try again later."),
   register: make(60 * MIN, 8, "Too many registration attempts. Please try again later."),
+  publicApi: make(MIN, 60, "Too many requests. Please slow down."),
   sensitive: make(15 * MIN, 30, "Too many attempts. Please try again later."),
 };

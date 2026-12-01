@@ -9,7 +9,9 @@ const app = express();
 app.disable("x-powered-by");
 if (env.trustProxy) app.set("trust proxy", env.trustProxy);
 
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+// Public, read-only list of agents for AFC's website: open to any website, GET only, no cookies or sign-in.
+app.use("/api/public", cors({ origin: "*", methods: ["GET", "OPTIONS"], maxAge: 600 }), require("./routes/publicRoutes"));
 app.use(
   cors({
     origin(origin, cb) {

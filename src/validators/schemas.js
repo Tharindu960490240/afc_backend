@@ -273,6 +273,10 @@ const updateAgent = z.object({
   risk_rating: nullable(z.enum(RISK_RATINGS)).optional(),
   risk_override_reason: optText(1000),
   contact_cadence_days: z.coerce.number().int().min(1).max(365).optional(),
+  listed_on_website: z.boolean().optional(),
+  show_contact_on_website: z.boolean().optional(),
+  website_city: optText(80),
+  website_summary: optText(500),
 }).strict().refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
 const agentStatusChange = z.object({ status: z.enum(AGENT_STATUS), reason: z.string().trim().max(1000).optional() }).strict();

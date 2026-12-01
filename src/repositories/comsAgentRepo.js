@@ -7,6 +7,7 @@ const EDITABLE = [
   "legal_name", "trading_names", "abn_acn", "country", "is_body_corporate", "principal_address",
   "registered_office_address", "postal_address", "phone", "email", "website", "marn",
   "account_manager_id", "tier", "risk_rating", "risk_override_reason", "contact_cadence_days",
+  "listed_on_website", "show_contact_on_website", "website_city", "website_summary",
 ];
 
 const LIST_SELECT = `
@@ -18,6 +19,7 @@ const LIST_SELECT = `
   a.coi_declared, a.coi_details, a.code_of_ethics_ack_at, a.information_confirmed_at, a.application_submitted_at,
   a.gst_registered, a.owner_name, a.staff_count, a.years_in_business, a.application_extra, a.privacy_agreed_at,
   a.declaration_name, a.declaration_at, a.sms_contact_at, a.commission_terms, a.bonus_terms, a.terms_recorded_at, a.commission_vet_pct, a.commission_elicos_pct, a.terms_sent_at,
+  a.listed_on_website, a.show_contact_on_website, a.website_city, a.website_summary,
   a.created_at, a.updated_at, a.deleted_at, a.delete_reason,
   m.first_name AS manager_first_name, m.last_name AS manager_last_name,
   (SELECT COUNT(*)::int FROM agent_persons p

@@ -25,6 +25,7 @@ const DECIDED = ["approved", "onboarding", "active", "under_review", "suspended"
 const DETAIL_KEYS = [
   "legal_name", "trading_names", "abn_acn", "country", "is_body_corporate", "principal_address",
   "registered_office_address", "postal_address", "phone", "email", "website", "marn",
+  "listed_on_website", "show_contact_on_website", "website_city", "website_summary",
 ];
 const PORTFOLIO_KEYS = ["account_manager_id", "tier", "risk_rating", "risk_override_reason", "contact_cadence_days"];
 
