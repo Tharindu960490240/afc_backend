@@ -142,7 +142,7 @@ function offerData(app, l, cfg, crs) {
   String(det.notes || "").split("\n").map((x) => x.trim()).filter(Boolean).forEach((x) => notes.push(x));
   if (det.weekly_hours) notes.push(`Scheduled Weekly Hours: ${det.weekly_hours}`);
   return {
-    ref: app.ref_no, provider: "Learnvault Pty Ltd",
+    ref: app.ref_no, provider: require("../emails/college").legal_name,
     letter: l.body, accepting: cfg.loo_accepting, terms: cfg.loo_terms,
     student: {
       first_name: tidy(st.given_names), surname: tidy(st.surname), date_of_birth: shortDate(st.date_of_birth || app.date_of_birth), gender: capital(st.gender),

@@ -286,3 +286,8 @@ Demo data: `npm run seed:demo` adds six sample applications for the Golden Gate 
 - **Emails.** The wording of the student-application emails (`services/studentEmailText.js`) can be changed on the Application settings screen (`email_text`); unchanged parts keep the built-in wording. The "Letter ready" style messages are still fixed.
 - **Draft reminders.** The daily job emails an agent whose draft has not changed for `draft_reminder_days` (default 7, 0 turns it off), then again every that many days (drafts older than 60 days are left alone).
 - **Staff notes** (`/staff/:id/notes`, kept 7 years, never shown to agents) and **accept all documents** (`/staff/:id/documents/accept-all`).
+
+## Reset and demo data
+- `npm run reset:data` deletes all data and keeps only the administrator login(s) and the set-up tables (courses, campuses, document types, induction modules, policy versions, onboarding templates, settings, application settings and forms, holidays, agreement template). It asks you to type the database name. `-- --force` skips the question, `-- --keep-files` leaves uploaded files.
+- `npm run seed:demo` adds 56 sample agents in every status, student applications at every stage and the data around them. Every demo login uses the password `Passw0rd@1` (staff: ceo@, director@, marketing@, admissions@, coe@, accounts@, compliance@demo.example; agents: `director.<agent email>`).
+- `npm run reload:demo` does both. `npm run seed:demo -- --remove` removes only the demo data.

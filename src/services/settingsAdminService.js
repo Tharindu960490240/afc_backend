@@ -9,7 +9,7 @@ const { STAFF_ROLES } = require("../const");
 
 const fieldError = (field, message) => new AppError(400, "Please check the highlighted fields.", { errors: { [field]: message } });
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "item";
-const COLLEGE_FIELDS = ["name", "abn", "rto", "cricos", "phone", "email", "website", "websiteLabel", "campuses", "signer_name", "signer_position"];
+const COLLEGE_FIELDS = ["name", "legal_name", "abn", "rto", "cricos", "phone", "email", "website", "websiteLabel", "campuses", "signer_name", "signer_position"];
 
 function uniqueKey(label, taken) {
   const base = slug(label);
@@ -28,7 +28,7 @@ async function getAll() {
     timers: settings.timers(),
     timer_defaults: settings.TIMER_DEFAULTS,
     college: {
-      name: c.name, abn: c.abn, rto: c.rto, cricos: c.cricos, phone: c.phone, email: c.email, website: c.website, websiteLabel: c.websiteLabel,
+      name: c.name, legal_name: c.legal_name, abn: c.abn, rto: c.rto, cricos: c.cricos, phone: c.phone, email: c.email, website: c.website, websiteLabel: c.websiteLabel,
       campuses: c.campuses, signer_name: c.signer.name, signer_position: c.signer.position,
     },
     has_custom_signature: !!settings.signatureImage(),

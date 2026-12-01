@@ -2,6 +2,7 @@
 // change them in Settings (stored in the database), and those take priority.
 const defaults = {
   name: "Australian Federation College",
+  legal_name: "Learnvault Pty Ltd", // the company that is the provider on the Letter of Offer and Student Agreement
   website: "https://www.afcollege.edu.au",
   websiteLabel: "www.afcollege.edu.au",
   phone: "+61 3 6393 3225",

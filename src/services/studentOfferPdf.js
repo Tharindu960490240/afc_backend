@@ -109,7 +109,7 @@ function markup(pdf, text) {
 function build(pdf, d) {
   // ---- page 1: the covering letter ----
   try { pdf.image(LOGO, pdf.page.width - M - 150, 40, { width: 150 }); } catch { /* the logo is optional */ }
-  pdf.font("Helvetica-Bold").fontSize(9).fillColor(GREY).text(`${college.name}  ·  CRICOS Provider 03846G  ·  RTO 45616`, M, 48, { width: 300 });
+  pdf.font("Helvetica-Bold").fontSize(9).fillColor(GREY).text(`${college.name}  ·  CRICOS Provider ${college.cricos}  ·  RTO ${college.rto}`, M, 48, { width: 300 });
   pdf.y = 110;
   pdf.font("Helvetica-Bold").fontSize(17).fillColor(NAVY).text("Letter of Offer", M, pdf.y);
   pdf.font("Helvetica").fontSize(9).fillColor(GREY).text(`Reference ${d.ref}`, { paragraphGap: 10 });
@@ -178,7 +178,7 @@ function build(pdf, d) {
   room(pdf, 190);
   pdf.moveDown(0.8);
   table(pdf, { widths: [0.5, 0.5], head: true, rows: [["Student to Complete", ""], ["Student Signature:\n\n", "Date:      /      /"], ["Printed Name:\n", ""]], size: 9.5 });
-  table(pdf, { widths: [0.5, 0.5], head: true, rows: [["Australian Federation College Representative to Complete", ""], ["AFC Representative Signature:\n\n", "Date:      /      /"], ["Printed Name:", "Position:"]], size: 9.5 });
+  table(pdf, { widths: [0.5, 0.5], head: true, rows: [[`${college.name} Representative to Complete`, ""], ["Representative Signature:\n\n", "Date:      /      /"], ["Printed Name:", "Position:"]], size: 9.5 });
 
   // ---- every page: initials and page number ----
   const range = pdf.bufferedPageRange();

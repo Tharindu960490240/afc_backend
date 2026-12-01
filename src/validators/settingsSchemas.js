@@ -30,7 +30,7 @@ const saveTimers = z.object({
 
 const optional = (max) => z.string().trim().max(max).optional();
 const saveCollege = z.object({
-  name: optional(120), abn: optional(20), rto: optional(20), cricos: optional(20),
+  name: optional(120), legal_name: optional(120), abn: optional(20), rto: optional(20), cricos: optional(20),
   phone: optional(40), email: optional(160), website: optional(200), websiteLabel: optional(120),
   campuses: z.array(z.string().trim().min(3).max(200)).max(6).optional(),
   signer_name: optional(100), signer_position: optional(120),
