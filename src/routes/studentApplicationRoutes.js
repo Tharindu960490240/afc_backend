@@ -42,7 +42,7 @@ router.get("/staff/:id/letters", staff, validate(v.idParam, "params"), ctrl.lett
 router.get("/staff/:id/letters/:letterId/file", staff, limits.sensitive, validate(v.letterVersion, "params"), ctrl.letterVersionDownload);
 router.post("/staff/:id/payment", staff, validate(v.idParam, "params"), validate(v.paymentBody), ctrl.confirmPayment);
 router.post("/staff/:id/coe", staff, limits.sensitive, validate(v.idParam, "params"), validate(v.coeBody), ctrl.recordCoe);
-router.post("/staff/:id/voe", staff, limits.sensitive, validate(v.idParam, "params"), ctrl.issueVoe);
+router.post("/staff/:id/voe", staff, limits.sensitive, validate(v.idParam, "params"), validate(v.voeBody), ctrl.issueVoe);
 router.get("/:id/files/:kind", limits.sensitive, validate(v.fileKind, "params"), ctrl.outputDownload);
 
 // agents

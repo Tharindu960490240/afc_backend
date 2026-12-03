@@ -53,6 +53,7 @@ async function detail(actor, id) {
     agent: agent ? { id: agent.id, legal_name: agent.legal_name, country: agent.country, status: agent.status } : null,
     can_assess: APP_PERMS.assess.includes(actor.role) && OPEN.includes(app.status),
     duplicates: (await repo.findDuplicates(app)).map((d) => ({ id: d.id, ref_no: d.ref_no, status: d.status, student: `${d.student_given_names} ${d.student_surname}`.trim(), agent_name: d.agent_name, same_agent: d.agent_id === app.agent_id, matched_on: d.matched_on })),
+    english_check: main.englishCheck(app.data, await main.config()),
     ...(await stage(app, actor)),
     can_review_docs: APP_PERMS.assess.includes(actor.role) && [S.RECEIVED, S.UNDER_REVIEW, S.INFO_REQUESTED].includes(app.status),
   };
@@ -79,7 +80,8 @@ async function stage(app, actor) {
     can_revise_letter: offered && letter && letter.status === "issued" && !app.payment_confirmed_at && can("issueLetter"),
     can_confirm_payment: offered && letter && letter.status === "issued" && !app.payment_confirmed_at && can("confirmPayment"),
     can_record_coe: offered && Boolean(app.payment_confirmed_at) && can("recordCoe"),
-    can_issue_voe: app.status === S.COE_ISSUED && !app.voe_issued_at && can("recordCoe"),
+    can_issue_voe: offered && Boolean(app.payment_confirmed_at) && !app.coe_number && !app.voe_issued_at && can("recordCoe"),
+    student_number: app.student_number || null,
   };
 }
 

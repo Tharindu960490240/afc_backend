@@ -53,7 +53,7 @@ const letterHistory = asyncHandler(async (req, res) => ok(res, await letters.his
 const letterVersionDownload = asyncHandler(async (req, res) => send(res, await letters.openVersion(req.user, req.params.id, req.params.letterId, clientInfo(req))));
 const confirmPayment = then((req) => letters.confirmPayment(req.user, req.params.id, req.body, clientInfo(req)));
 const recordCoe = then((req) => letters.recordCoe(req.user, req.params.id, req.body, clientInfo(req)));
-const issueVoe = then((req) => letters.issueVoe(req.user, req.params.id, clientInfo(req)));
+const issueVoe = then((req) => letters.issueVoe(req.user, req.params.id, req.body, clientInfo(req)));
 const outputDownload = asyncHandler(async (req, res) => send(res, await letters.openOutput(req.user, req.params.id, req.params.kind, clientInfo(req))));
 
 module.exports = {

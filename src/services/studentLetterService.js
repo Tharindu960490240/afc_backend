@@ -15,6 +15,7 @@ const storage = require("./fileStorage");
 const calendar = require("./calendarService");
 const email = require("./emailService");
 const pdf = require("./studentLetterPdf");
+const college = require("../emails/college");
 const offerPdf = require("./studentOfferPdf");
 const main = require("./studentApplicationService");
 
@@ -270,24 +271,44 @@ async function recordCoe(actor, id, body, ctx) {
   } catch (e) { if (saved) await storage.remove(saved.key); throw e; }
   await tellAgent(app, "CoE issued", `The Confirmation of Enrolment ${body.coe_number} has been issued for this student.`);
 }
-async function issueVoe(actor, id, ctx) {
+// A Verification of Enrolment is issued instead of a CoE, to a student who is not required to have a CoE.
+const dmy = (d) => (d ? `${String(d).slice(8, 10)}/${String(d).slice(5, 7)}/${String(d).slice(0, 4)}` : "");
+async function issueVoe(actor, id, body, ctx) {
   need(actor, "recordCoe");
   const app = await load(id);
-  if (app.status !== S.COE_ISSUED) throw new AppError(409, "A Verification of Enrolment can be issued after the CoE has been recorded.");
+  if (app.status !== S.DECISION_MADE || app.decision !== "offer" || !app.payment_confirmed_at) throw new AppError(409, "A Verification of Enrolment can be issued once payment has been confirmed.");
+  if (app.coe_number) throw new AppError(409, "A CoE has been recorded for this student. A Verification of Enrolment is only for students who do not need a CoE.");
   if (app.voe_issued_at) throw new AppError(409, "The Verification of Enrolment has already been issued.");
   const cfg = await main.config();
   if (!cfg.letters_confirmed) throw new AppError(409, "The letter wording has not been confirmed yet. An administrator must confirm it on the Application settings screen.");
-  const text = fill(cfg.voe_template, await variables(app, cfg));
-  const open = leftover(text);
+  const studentId = String((body || {}).student_id || "").trim();
+  if (!studentId) throw fieldError("student_id", "Enter the student's ID");
+  if (!String(cfg.voe_template).includes("{{details}}")) throw new AppError(409, "The Verification of Enrolment template must contain {{details}} where the student and course tables go.");
+  const c = await course(app);
+  const letter = await repo.liveLetter(id);
+  const det = (letter && letter.details) || defaultDetails(app, c, cfg);
+  const d = app.data || {};
+  const st = d.student || {};
+  const vars = { ...(await variables(app, cfg)), details: "{{details}}", date_short: dmy(calendar.localDate()), college_name: college.name, college_phone: college.phone, college_email: college.email,
+    his_her: st.gender === "male" ? "his" : st.gender === "female" ? "her" : "their" };
+  const text = fill(cfg.voe_template, vars);
+  const open = leftover(text).filter((x) => x !== "{{details}}");
   if (open.length) throw new AppError(409, `The Verification of Enrolment template has unknown fields: ${open.join(", ")}`);
-  const buffer = await pdf.render({ title: "Verification of Enrolment", text, ref: app.ref_no, dateText: longDate(calendar.localDate()) });
+  const [before, after] = text.split("{{details}}");
+  const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : "");
+  const tables = [
+    { heading: "Student's Details", rows: [["Student's ID", studentId], ["Student's Name", main.studentName(app)], ["Gender", cap(st.gender)], ["Date of Birth", dmy(app.date_of_birth)], ["Country of Birth", st.country_of_birth || ""]] },
+    { heading: "Course Details", rows: [["Provider", `${college.legal_name} T/A ${college.name}`], ["Course Code & Title", main.courseTitle(app)], ["CRICOS Code", c.cricos_code || "To be advised"], ["Course Start Date", dmy(det.start_date || app.commencement_date)],
+      ["Course End Date", dmy(det.end_date)], ["Location", det.study_location || app.campus_name || ""]] },
+  ];
+  const buffer = await pdf.renderVoe({ title: "Verification of Enrolment", before, after, tables, ref: app.ref_no });
   const saved = await storage.save(buffer, "pdf", "students");
   try {
     await withTransaction(async (client) => {
       const fileId = await ddRepo.insertFile(client, { kind: "voe", name: `Verification of Enrolment - ${main.clean(main.studentName(app))} - ${app.ref_no}.pdf`, ...saved, mime: "application/pdf", actorId: actor.id });
-      await repo.recordVoe(client, id, { fileId, userId: actor.id });
-      await repo.log(client, { appId: id, from: app.status, to: app.status, actorId: actor.id, note: "Verification of Enrolment issued" });
-      await audit.log({ actorId: actor.id, action: "student_application.voe_issued", entityType: "student_application", entityId: id, ...ctx }, client);
+      await repo.recordVoe(client, id, { fileId, userId: actor.id, studentNumber: studentId });
+      await repo.log(client, { appId: id, from: app.status, to: S.COE_ISSUED, actorId: actor.id, note: "Verification of Enrolment issued (no CoE required)" });
+      await audit.log({ actorId: actor.id, action: "student_application.voe_issued", entityType: "student_application", entityId: id, after: { student_id: studentId }, ...ctx }, client);
     });
   } catch (e) { await storage.remove(saved.key); throw e; }
   await tellAgent(app, "Verification of Enrolment ready", "The Verification of Enrolment is ready to download from the application page.");

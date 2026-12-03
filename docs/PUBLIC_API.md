@@ -1,6 +1,6 @@
 # Public agents API (for the AFC website)
 
-Read-only. No sign-in and no API key. Any website can call it from the browser (CORS is open for GET).
+Read-only. No sign-in and no API key. Only AFC's own website (https://afcollege.edu.au and https://www.afcollege.edu.au) can call it from a browser; other websites are blocked by CORS. Servers and tools such as curl are not affected. To change the list, set `PUBLIC_API_ORIGINS` (comma separated, or `*` to allow any website).
 It returns only agents who are **Active** and whom staff have switched on under **Website listing** on the agent record.
 Anyone who is suspended, expired, terminated or deleted disappears straight away. Nobody is listed by default.
 

@@ -169,8 +169,8 @@ async function bulk(admissions, staff) {
       else if (["offer_issued", "paid", "coe", "voe"].includes(scenario)) {
         await step(issue);
         if (["paid", "coe", "voe"].includes(scenario)) await step(() => letters.confirmPayment(accounts ? { id: accounts.id, role: accounts.role } : admissions, id, { note: "Paid by bank transfer (sample)." }, {}));
-        if (["coe", "voe"].includes(scenario)) await step(() => letters.recordCoe(coe ? { id: coe.id, role: coe.role } : admissions, id, { coe_number: "E" + String(1000000 + i * 97), issued_on: iso(-1) }, {}));
-        if (scenario === "voe") await step(() => letters.issueVoe(coe ? { id: coe.id, role: coe.role } : admissions, id, {}));
+        if (scenario === "coe") await step(() => letters.recordCoe(coe ? { id: coe.id, role: coe.role } : admissions, id, { coe_number: "E" + String(1000000 + i * 97), issued_on: iso(-1) }, {}));
+        if (scenario === "voe") await step(() => letters.issueVoe(coe ? { id: coe.id, role: coe.role } : admissions, id, { student_id: String(220000 + i) }, {}));
       }
       if (i % 6 === 2 && ["received", "under_review", "offer_issued"].includes(scenario)) await pool.query(`INSERT INTO student_app_notes (application_id, author_id, body) VALUES ($1,$2,$3)`, [id, admissions.id, pick(i, ["Called the agent to confirm the start date.", "Waiting on a better scan of the passport.", "Student asked about the payment plan.", "Checked with the Director about credit for previous study."])]);
       n++;

@@ -157,6 +157,11 @@ const settingsBody = z.object({
   loo_instalments: z.object({ count: z.coerce.number().int().min(1).max(12), every_weeks: z.coerce.number().int().min(1).max(52) }).strict().optional(),
   loo_campus_locations: z.record(z.string().max(100), z.string().max(300)).optional(),
   voe_template: z.string().trim().min(20).max(4000).optional(),
+  english_note: z.string().trim().max(1000).optional(),
+  english_requirements: z.array(z.object({
+    method: z.string().trim().min(2).max(60), overall: z.string().trim().max(80), individual: z.string().trim().max(120), comments: z.string().trim().max(600),
+    test: z.enum(["IELTS", "TOEFL", "PTE"]).optional(), min_overall: z.coerce.number().min(0).max(200).nullable().optional(), min_each: z.coerce.number().min(0).max(200).nullable().optional(), max_age_years: z.coerce.number().int().min(0).max(10).nullable().optional(),
+  }).strict()).max(20).optional(),
   letters_confirmed: z.boolean().optional(),
   loo_open_points: z.array(z.object({ text: z.string().trim().min(3).max(500), done: z.boolean() }).strict()).max(40).optional(),
   email_text: z.partialRecord(z.enum(["received_agent", "received_student", "to_staff", "info_request", "decision_offer", "decision_not_offered", "due_alert", "ready_for_coe", "draft_reminder"]),
@@ -176,6 +181,7 @@ const formToggleBody = z.object({ active: z.boolean() }).strict();
 const reviewQuery = z.object({ status: z.enum(["received", "under_review", "info_requested", "decision_made", "coe_issued", "withdrawn"]).optional(), q: z.string().trim().max(100).optional(), attention: z.enum(["1"]).optional() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-12-01").optional();
 const reportQuery = z.object({ from: day, to: day, group: z.enum(["agent", "course", "campus", "month"]).optional() }).strict();
+const voeBody = z.object({ student_id: z.string().trim().min(3, "Enter the student's ID").max(30, "Too long") }).strict();
 const noteBody = z.object({ body: z.string().trim().min(2, "Write a note").max(3000) }).strict();
 const docReviewBody = z.object({ status: z.enum(["accepted", "needs_update"]), note: z.string().trim().max(1000).optional() }).strict();
 const infoBody = z.object({ note: z.string().trim().min(5, "Tell the agent what you need").max(3000) }).strict();
@@ -207,4 +213,4 @@ const letterVersion = z.object({ id: z.string().uuid(), letterId: z.string().uui
 
 module.exports = {
   letterBody, reviseBody, paymentBody, coeBody, fileKind, letterVersion,
-  reviewQuery, reportQuery, noteBody, docReviewBody, infoBody, decisionBody, withdrawBody, build, draftSchema, submitForm, SECTIONS, conditionalErrors, OPTIONS, docBody, idParam, docParams, formParams, settingsBody, docTypesBody, formUploadBody, formToggleBody };
+  reviewQuery, reportQuery, noteBody, voeBody, docReviewBody, infoBody, decisionBody, withdrawBody, build, draftSchema, submitForm, SECTIONS, conditionalErrors, OPTIONS, docBody, idParam, docParams, formParams, settingsBody, docTypesBody, formUploadBody, formToggleBody };

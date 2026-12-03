@@ -1426,9 +1426,9 @@ test("course catalogue: the enrolment form's courses are loaded; only administra
   const seen = (await get("/api/courses", "marketing")).body.data;
   assert.deepEqual(seen.campuses.map((c) => c.name), ["Launceston", "Melbourne"]);
   const onCampus = (name) => { const id = seen.campuses.find((c) => c.name === name).id; return seen.courses.filter((c) => c.campus_ids.map(Number).includes(Number(id))); };
-  assert.equal(onCampus("Launceston").length, 13, "all but General English and RII60520");
-  assert.equal(onCampus("Melbourne").length, 15);
-  assert.equal(seen.courses.filter((c) => c.code === "ICT60220").length, 3, "one CRICOS code, three versions");
+  assert.equal(onCampus("Launceston").length, 12, "all but General English, RII60520 and the old ICT60220 without a specialisation");
+  assert.equal(onCampus("Melbourne").length, 14);
+  assert.equal(seen.courses.filter((c) => c.code === "ICT60220").length, 2, "one CRICOS code, two specialisations (AFC no longer offers it without one)");
   const cyber = seen.courses.find((c) => c.specialisation === "Cyber Security Specialisation");
   assert.deepEqual([cyber.cricos_code, cyber.duration_weeks, cyber.tuition_fee, cyber.material_fee, cyber.enrolment_fee], ["108186K", 104, 24850, 600, 250]);
   assert.equal(seen.courses.find((c) => c.code === "BSB50420").tuition_fee, 17800);
@@ -1839,13 +1839,11 @@ test("student applications: Letter of Offer, payment, CoE record and Verificatio
   assert.equal(coe.body.data.coe.number, "E0123456789");
   assert.ok(mails("a@studentlet1.in", /CoE issued/).length >= 1);
 
-  // Verification of Enrolment
-  assert.equal((await post(S("/voe"), "accounts")).status, 403);
-  const voe = await post(S("/voe"), "coe");
-  assert.equal(voe.status, 200, JSON.stringify(voe.body));
-  assert.equal((await post(S("/voe"), "coe")).status, 409, "once");
+  // a Verification of Enrolment is only for a student who does not need a CoE
+  assert.equal((await post(S("/voe"), "accounts", { student_id: "220001" })).status, 403);
+  assert.equal((await post(S("/voe"), "coe", { student_id: "220001" })).status, 409, "not once a CoE has been recorded");
   const out = (await ag.as("GET", `/api/student-applications/${id}`)).body.data.outputs.map((o) => o.kind).sort();
-  assert.deepEqual(out, ["coe", "letter", "voe"]);
+  assert.deepEqual(out, ["coe", "letter"]);
   for (const k of out) assert.equal((await ag.as("GET", `/api/student-applications/${id}/files/${k}`)).status, 200);
   assert.equal((await post(S("/withdraw"), "admin", { reason: "x y z" })).status, 409, "a CoE cannot be withdrawn here");
 
@@ -1855,6 +1853,54 @@ test("student applications: Letter of Offer, payment, CoE record and Verificatio
 });
 
 // ---------- Phase 5: intake dates per campus ----------
+test("student applications: a Verification of Enrolment instead of a CoE, and the English check", async () => {
+  const ag = await agentWithLogin("Student Letter Three", "a@studentlet3.in", "active");
+  await finishModules(ag);
+  const pp = (await ag.as("GET", "/api/agent-application/online-induction")).body.data.pp;
+  await ag.as("POST", "/api/agent-application/online-induction/acknowledge", { version_id: pp.id });
+  await post(`/api/coms/agents/${ag.D}/inductions`, "marketing", { outcome: "held", online_confirmation: true });
+  const cfg = (await ag.as("GET", "/api/student-applications/config")).body.data;
+  assert.ok(cfg.english_requirements.some((r) => r.test === "IELTS" && Number(r.min_overall) === 6), "AFC's English table is part of the form");
+  const course = cfg.courses.find((c) => c.code === "BSB50420");
+  const id = (await ag.as("POST", "/api/student-applications")).body.data.id;
+  const form = fullForm(course.id, cfg.campuses.find((c) => c.name === "Melbourne").id);
+  form.english = { tested: true, test_type: "IELTS", test_date: "2020-01-15", overall: "5.5", writing: "5.0", reading: "6", listening: "6", speaking: "6", report_id: "TRF123456" };
+  await ag.as("PUT", `/api/student-applications/${id}`, { data: form });
+  for (const t of cfg.doc_types.filter((x) => x.required)) await ag.as("POST", `/api/student-applications/${id}/documents`, { kind: t.key, file: pdf() });
+  assert.equal((await ag.as("POST", `/api/student-applications/${id}/submit`)).status, 200);
+  const S = (p) => `/api/student-applications/staff/${id}${p}`;
+
+  const notes = (await get(S(""), "admissions")).body.data.english_check;
+  assert.equal(notes.length, 3, JSON.stringify(notes));
+  assert.ok(notes.some((n) => /overall IELTS score \(5\.5\) is below/.test(n)));
+  assert.ok(notes.some((n) => /writing score \(5\.0\)/.test(n)));
+  assert.ok(notes.some((n) => /more than 2 years old/.test(n)));
+  const main = require("../src/services/studentApplicationService");
+  assert.deepEqual(main.englishCheck({ english: { tested: true, test_type: "IELTS", test_date: new Date().toISOString().slice(0, 10), overall: "6.5", writing: "6", reading: "6", listening: "6", speaking: "6" } }, await main.config()), []);
+
+  const settings = (await get("/api/student-applications/settings", "admin")).body.data.settings;
+  await put("/api/student-applications/settings", "admin", { ...settings, letters_confirmed: true });
+  await post(S("/decision"), "admissions", { decision: "offer" });
+  assert.equal((await post(S("/letter"), "admissions")).status, 200);
+  assert.equal((await post(S("/letter/issue"), "director")).status, 200);
+  assert.equal((await post(S("/voe"), "coe", { student_id: "220997" })).status, 409, "not before payment");
+  assert.equal((await post(S("/payment"), "accounts", { note: "Receipt 1" })).status, 200);
+  const detail = (await get(S(""), "coe")).body.data;
+  assert.equal(detail.can_issue_voe, true);
+  assert.equal(detail.can_record_coe, true, "either a CoE or a VoE");
+  assert.equal((await post(S("/voe"), "coe", {})).status, 400, "the student's ID is needed");
+  const voe = await post(S("/voe"), "coe", { student_id: "220997" });
+  assert.equal(voe.status, 200, JSON.stringify(voe.body));
+  assert.equal(voe.body.data.status, "coe_issued");
+  assert.equal(voe.body.data.student_number, "220997");
+  assert.equal((await post(S("/voe"), "coe", { student_id: "220997" })).status, 409, "once");
+  assert.equal((await post(S("/coe"), "coe", { coe_number: "E0123456789", issued_on: "2026-01-01" })).status, 409, "a CoE cannot follow a VoE");
+  const outs = (await ag.as("GET", `/api/student-applications/${id}`)).body.data.outputs.map((o) => o.kind).sort();
+  assert.deepEqual(outs, ["letter", "voe"]);
+  assert.equal((await ag.as("GET", `/api/student-applications/${id}/files/voe`)).status, 200);
+  await put("/api/student-applications/settings", "admin", { ...settings, letters_confirmed: false });
+});
+
 test("student applications: intake dates limit the start date when AFC sets them", async () => {
   await pool.query("UPDATE student_app_settings SET value = '{}'::jsonb WHERE key = 'intake_dates'");
   await pool.query("UPDATE student_app_settings SET value = '{}'::jsonb WHERE key = 'email_text'");

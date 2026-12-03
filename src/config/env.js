@@ -9,6 +9,9 @@ const env = {
   frontendUrl: (process.env.FRONTEND_URL || "http://localhost:4200").replace(/\/$/, ""),
   corsOrigins: (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || "http://localhost:4200")
     .split(",").map((s) => s.trim()).filter(Boolean),
+  // websites allowed to call /api/public from a browser ("*" lets any website)
+  publicApiOrigins: (process.env.PUBLIC_API_ORIGINS || "https://afcollege.edu.au,https://www.afcollege.edu.au")
+    .split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean),
   trustProxy: num(process.env.TRUST_PROXY, 0),
 
   db: {

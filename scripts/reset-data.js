@@ -39,15 +39,21 @@ async function main() {
     if (typed !== info.db) { console.log("Cancelled. Nothing was deleted."); return; }
   }
 
-  const keys = process.argv.includes("--keep-files") ? [] : (await pool.query("SELECT storage_key FROM coms_files")).rows.map((r) => r.storage_key);
+  // the downloadable student forms are set-up data: their file records are kept (and so is the file on disk)
+  const keys = process.argv.includes("--keep-files") ? [] : (await pool.query("SELECT storage_key FROM coms_files WHERE id NOT IN (SELECT file_id FROM student_forms)")).rows.map((r) => r.storage_key);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL afc.allow_audit_purge = 'on'"); // the audit log is otherwise kept for 7 years
+    // TRUNCATE ... CASCADE on coms_files would also empty student_forms, so those rows are saved and put back
+    const keepFiles = (await client.query("SELECT to_jsonb(f) AS r FROM coms_files f WHERE id IN (SELECT file_id FROM student_forms)")).rows.map((x) => ({ ...x.r, uploaded_by: null }));
+    const keepForms = (await client.query("SELECT to_jsonb(f) AS r FROM student_forms f")).rows.map((x) => ({ ...x.r, uploaded_by: null }));
     await client.query("DELETE FROM audit_logs");
     // TRUNCATE does not run the 7-year record guards, so it clears those tables as well
     await client.query(`TRUNCATE ${wipe.map((t) => `"${t}"`).join(", ")} RESTART IDENTITY CASCADE`);
     await client.query("ALTER SEQUENCE IF EXISTS student_application_seq RESTART"); // student reference numbers start again at 0001
+    if (keepFiles.length) await client.query("INSERT INTO coms_files SELECT * FROM jsonb_populate_recordset(null::coms_files, $1::jsonb)", [JSON.stringify(keepFiles)]);
+    if (keepForms.length) await client.query("INSERT INTO student_forms SELECT * FROM jsonb_populate_recordset(null::student_forms, $1::jsonb)", [JSON.stringify(keepForms)]);
     const r = await client.query("DELETE FROM users WHERE role <> 'admin'");
     await client.query("UPDATE users SET failed_login_count = 0, locked_until = NULL WHERE role = 'admin'");
     await client.query("COMMIT");

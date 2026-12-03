@@ -19,11 +19,39 @@ const v = require("../validators/studentApplication");
 
 const S = APP_STATUS;
 const EDITABLE = [S.DRAFT, S.INFO_REQUESTED];
-const DEFAULTS = { loo_template: "", loo_conditions: "", loo_signer_name: "", loo_signer_title: "", loo_accepting: "", loo_terms: "", loo_instalments: { count: 5, every_weeks: 10 }, loo_campus_locations: {}, voe_template: "", letters_confirmed: false, loo_open_points: [], intake_dates: {}, email_text: {}, draft_reminder_days: 7, docs_deadline_hours: 24, assessment_working_days: 5, declaration_items: [], privacy_notice: "", agent_not_signed_text: "", pre_enrolment_text: "" };
+const DEFAULTS = { loo_template: "", loo_conditions: "", loo_signer_name: "", loo_signer_title: "", loo_accepting: "", loo_terms: "", loo_instalments: { count: 5, every_weeks: 10 }, loo_campus_locations: {}, voe_template: "", english_requirements: [], english_note: "", letters_confirmed: false, loo_open_points: [], intake_dates: {}, email_text: {}, draft_reminder_days: 7, docs_deadline_hours: 24, assessment_working_days: 5, declaration_items: [], privacy_notice: "", agent_not_signed_text: "", pre_enrolment_text: "" };
 const fieldErrors = (errors, message = "Please check the highlighted fields.") => new AppError(400, message, { errors });
 const need = (actor, perm) => { if (!APP_PERMS[perm].includes(actor.role)) throw new AppError(403, "You do not have permission to do that."); };
 const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "item";
 const clean = (x) => String(x || "").replace(/[\\/:*?"<>|\r\n\0]/g, " ").replace(/\s+/g, " ").trim();
+
+// Checks the English test the agent entered against the AFC English Comparison Table. These are notes for staff, not blocks:
+// a student who is below the score may still be accepted with other evidence.
+function englishCheck(data, cfg, today = calendar.localDate()) {
+  const e = (data || {}).english || {};
+  if (e.tested !== true) return [];
+  const rule = (cfg.english_requirements || []).find((r) => r.test && r.test === e.test_type);
+  if (!rule) return e.test_type === "other" ? [`The student gave another English test (${e.test_type_other || "not named"}). Check it against the English table.`] : [];
+  const num = (x) => { const f = parseFloat(String(x ?? "").replace(",", ".")); return Number.isFinite(f) ? f : null; };
+  const out = [];
+  const overall = num(e.overall);
+  if (rule.min_overall != null) {
+    if (overall == null) out.push(`The overall ${rule.method} score could not be read.`);
+    else if (overall < Number(rule.min_overall)) out.push(`The overall ${rule.method} score (${e.overall}) is below AFC's minimum of ${rule.min_overall}.`);
+  }
+  if (rule.min_each != null) {
+    for (const k of ["writing", "reading", "listening", "speaking"]) {
+      const s = num(e[k]);
+      if (s != null && s < Number(rule.min_each)) out.push(`The ${k} score (${e[k]}) is below the minimum of ${rule.min_each} for each part.`);
+    }
+  }
+  if (rule.max_age_years && e.test_date) {
+    const y = Number(String(today).slice(0, 4)) - Number(rule.max_age_years);
+    const cutoff = `${y}${String(today).slice(4, 10)}`;
+    if (String(e.test_date).slice(0, 10) < cutoff) out.push(`The ${rule.method} result is more than ${rule.max_age_years} years old (test date ${String(e.test_date).slice(0, 10)}).`);
+  }
+  return out;
+}
 
 const config = async () => ({ ...DEFAULTS, ...(await repo.settingsAll()) });
 const studentName = (a) => `${a.student_given_names || ""} ${a.student_surname || ""}`.trim() || "the student";
@@ -78,6 +106,7 @@ async function formConfig(user) {
     privacy_notice: cfg.privacy_notice,
     agent_not_signed_text: cfg.agent_not_signed_text,
     pre_enrolment_text: cfg.pre_enrolment_text,
+    english_requirements: cfg.english_requirements, english_note: cfg.english_note,
     intake_dates: cfg.intake_dates || {},
     docs_deadline_hours: cfg.docs_deadline_hours,
     assessment_working_days: cfg.assessment_working_days,
@@ -279,6 +308,8 @@ async function notifySubmitted(app, agent, user) {
   const flags = [];
   if (app.late_submission) flags.push("submitted more than 24 hours after the agent received the documents");
   if (app.needs_transfer_review) flags.push("the student may be inside 12 months of a principal course with another provider (National Code Standard 7)");
+  const eng = englishCheck(app.data, await config());
+  if (eng.length) flags.push(`the English test may not meet AFC's requirements (${eng.join(" ")})`);
   if (app.wants_credit) flags.push("the student wants to apply for RPL or credit transfer");
   if (app.possible_duplicate) flags.push("this student may already have another application (same passport number, or same name and date of birth)");
   let staff = await taskRepo.usersWithRoles([ROLES.ADMISSIONS]);
@@ -298,7 +329,7 @@ async function openForm(actor, formId, ctx) {
 async function adminGet(actor) {
   need(actor, "settings");
   const [cfg, types, forms] = await Promise.all([config(), repo.docTypes(), repo.forms({ activeOnly: false })]);
-  return { settings: Object.fromEntries(["declaration_items", "privacy_notice", "agent_not_signed_text", "pre_enrolment_text", "docs_deadline_hours", "assessment_working_days", "loo_template", "loo_conditions", "loo_signer_name", "loo_signer_title", "loo_accepting", "loo_terms", "loo_instalments", "loo_campus_locations", "voe_template", "letters_confirmed", "loo_open_points", "intake_dates", "email_text", "draft_reminder_days"].map((k) => [k, cfg[k]])), email_defaults: require("./studentEmailText").DEFAULTS, doc_types: types, forms };
+  return { settings: Object.fromEntries(["declaration_items", "privacy_notice", "agent_not_signed_text", "pre_enrolment_text", "docs_deadline_hours", "assessment_working_days", "loo_template", "loo_conditions", "loo_signer_name", "loo_signer_title", "loo_accepting", "loo_terms", "loo_instalments", "loo_campus_locations", "voe_template", "english_requirements", "english_note", "letters_confirmed", "loo_open_points", "intake_dates", "email_text", "draft_reminder_days"].map((k) => [k, cfg[k]])), email_defaults: require("./studentEmailText").DEFAULTS, doc_types: types, forms };
 }
 async function adminSaveSettings(actor, body, ctx) {
   need(actor, "settings");
@@ -354,7 +385,7 @@ async function adminToggleForm(actor, formId, { active }, ctx) {
 }
 
 module.exports = {
-  config, clean, filingName, studentName, courseTitle,
+  config, englishCheck, clean, filingName, studentName, courseTitle,
   formConfig, listMine, getMine, createDraft, saveDraft, discard, addDocument, removeDocument, openDocument, submit, openForm,
   adminGet, adminSaveSettings, adminSaveDocTypes, adminUploadForm, adminToggleForm, summaryRow, shape, problems,
 };

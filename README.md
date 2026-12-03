@@ -291,3 +291,9 @@ Demo data: `npm run seed:demo` adds six sample applications for the Golden Gate 
 - `npm run reset:data` deletes all data and keeps only the administrator login(s) and the set-up tables (courses, campuses, document types, induction modules, policy versions, onboarding templates, settings, application settings and forms, holidays, agreement template). It asks you to type the database name. `-- --force` skips the question, `-- --keep-files` leaves uploaded files.
 - `npm run seed:demo` adds 56 sample agents in every status, student applications at every stage and the data around them. Every demo login uses the password `Passw0rd@1` (staff: ceo@, director@, marketing@, admissions@, coe@, accounts@, compliance@demo.example; agents: `director.<agent email>`).
 - `npm run reload:demo` does both. `npm run seed:demo -- --remove` removes only the demo data.
+
+## AFC documents added on 3 December 2026 (migration 031)
+- **English Comparison Table V3.2** is stored as an editable table in Application settings (IELTS 6.0 with no band under 5.5, PTE 50/42, TOEFL iBT 67, results under 2 years old, plus MOI, EPT, GE and Australian study). Staff are warned when a score is below the minimum; nothing is blocked.
+- **Verification of Enrolment** now follows AFC's sample and is issued instead of a CoE, for a student who is not required to have one. The student ID is entered when issuing. A CoE and a VoE cannot both be issued.
+- **ICT60220** is offered only with its two specialisations; the version without one is switched off.
+- `npm run load:forms` loads the Genuine Student Assessment Form V3.2 and the English Comparison Table V3.2 (PDFs in `seed-files/`) as downloadable forms for agents. Run it once; `reset:data` keeps them.

@@ -5,7 +5,7 @@ const ISO = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const COLS = `a.id, a.ref_no, a.agent_id, a.created_by, a.status, a.decision, a.decision_reason, a.decided_at, a.form_version, a.data,
   a.course_id, a.campus_id, ${ISO("a.commencement_date")} AS commencement_date, a.student_given_names, a.student_surname, a.student_email,
   ${ISO("a.date_of_birth")} AS date_of_birth, a.nationality, ${ISO("a.docs_received_on")} AS docs_received_on,
-  a.submitted_at, a.payment_confirmed_at, a.payment_note, a.coe_number, ${ISO("a.coe_issued_on")} AS coe_issued_on, a.coe_file_id, a.voe_issued_at, a.voe_file_id, a.late_submission, a.possible_duplicate, a.needs_transfer_review, a.wants_credit, ${ISO("a.assessment_due")} AS assessment_due,
+  a.submitted_at, a.payment_confirmed_at, a.payment_note, a.coe_number, ${ISO("a.coe_issued_on")} AS coe_issued_on, a.coe_file_id, a.voe_issued_at, a.voe_file_id, a.student_number, a.late_submission, a.possible_duplicate, a.needs_transfer_review, a.wants_credit, ${ISO("a.assessment_due")} AS assessment_due,
   a.created_at, a.updated_at,
   ag.legal_name AS agent_name, c.code AS course_code, c.name AS course_name, c.specialisation AS course_specialisation, k.name AS campus_name`;
 const FROM = `FROM student_applications a JOIN agents ag ON ag.id = a.agent_id
@@ -115,8 +115,8 @@ const confirmPayment = (client, id, { note, userId }) =>
   client.query(`UPDATE student_applications SET payment_confirmed_at = now(), payment_confirmed_by = $3, payment_note = $2, updated_at = now() WHERE id = $1`, [id, note || null, userId]);
 const recordCoe = (client, id, { number, issuedOn, fileId, userId }) =>
   client.query(`UPDATE student_applications SET status = 'coe_issued', coe_number = $2, coe_issued_on = $3, coe_file_id = $4, coe_recorded_by = $5, updated_at = now() WHERE id = $1`, [id, number, issuedOn, fileId || null, userId]);
-const recordVoe = (client, id, { fileId, userId }) =>
-  client.query(`UPDATE student_applications SET voe_issued_at = now(), voe_issued_by = $3, voe_file_id = $2, updated_at = now() WHERE id = $1`, [id, fileId, userId]);
+const recordVoe = (client, id, { fileId, userId, studentNumber }) =>
+  client.query(`UPDATE student_applications SET voe_issued_at = now(), voe_issued_by = $3, voe_file_id = $2, student_number = $4, status = CASE WHEN status = 'decision_made' THEN 'coe_issued' ELSE status END, updated_at = now() WHERE id = $1`, [id, fileId, userId, studentNumber]);
 
 // ---- documents ----
 const DCOLS = `d.id, d.application_id, d.kind, d.label, d.status, d.review_note, d.reviewed_at, d.created_at, d.file_id,

@@ -93,8 +93,12 @@ test("filter lists and a single agent", async () => {
 });
 
 test("any website may read it, nothing else is allowed, and leaving Active removes an agent", async () => {
-  const r = await call("GET", "/api/public/agents", { headers: { Origin: "https://www.example-college.edu.au" } });
-  assert.equal(r.headers.get("access-control-allow-origin"), "*");
+  const r = await call("GET", "/api/public/agents", { headers: { Origin: "https://afcollege.edu.au" } });
+  assert.equal(r.headers.get("access-control-allow-origin"), "https://afcollege.edu.au", "AFC's own website may read it");
+  const www = await call("GET", "/api/public/agents", { headers: { Origin: "https://www.afcollege.edu.au" } });
+  assert.equal(www.headers.get("access-control-allow-origin"), "https://www.afcollege.edu.au");
+  const other = await call("GET", "/api/public/agents", { headers: { Origin: "https://www.example-college.edu.au" } });
+  assert.equal(other.headers.get("access-control-allow-origin"), null, "another website's browser is not allowed");
   assert.match(r.headers.get("cache-control"), /public/);
   assert.equal((await call("POST", "/api/public/agents", { body: {} })).status, 404);
   await pool.query("UPDATE agents SET status='suspended' WHERE id=$1", [ids.gamma]);
