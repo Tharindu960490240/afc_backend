@@ -14,7 +14,7 @@ Every upload passes `fileStorage.save`. Built-in checks always run (executables,
 If ClamAV is configured but down, uploads are refused (503) unless VIRUS_SCAN_FAIL_OPEN=true. ClamAV needs a host that can run a container; it will not run on Vercel itself.
 
 ## Two-step sign-in (TOTP)
-Anyone can turn it on in My profile (authenticator app, setup key, 8 one-time recovery codes). Admin > Security can require it for all staff (the admin must have it on first). Admin > Users > "Reset two-step" clears it for someone who lost their phone. No QR code is shown: staff type the key or open the link on their phone.
+Anyone can turn it on in My profile (authenticator app, setup key, 8 one-time recovery codes). Admin > Security can require it for all staff (the admin must have it on first). Admin > Users > "Reset two-step" clears it for someone who lost their phone. Staff scan a QR code (or type the setup key).
 
 ## Sign in with Microsoft (off until AFC consents)
 The Security page lists the steps for AFC's Microsoft 365 administrator. Then set MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET on the server and switch it on in Security. Only existing active staff can use it; it never creates accounts.
