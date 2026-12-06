@@ -5,9 +5,9 @@ const q = (client) => client || { query };
 // ---------- files ----------
 const insertFile = async (client, f) =>
   (await q(client).query(
-    `INSERT INTO coms_files (kind, original_name, storage_key, mime_type, size_bytes, sha256, uploaded_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [f.kind, f.name, f.key, f.mime, f.size, f.sha256, f.actorId || null],
+    `INSERT INTO coms_files (kind, original_name, storage_key, mime_type, size_bytes, sha256, uploaded_by, scan_status, scan_engine, scanned_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+    [f.kind, f.name, f.key, f.mime, f.size, f.sha256, f.actorId || null, f.scan?.status || null, f.scan?.engine || null, f.scan?.at || null],
   )).rows[0].id;
 const findFile = async (id) => (await query(`SELECT * FROM coms_files WHERE id = $1`, [id])).rows[0];
 const fileInfo = (alias) => `(SELECT json_build_object('id', f.id, 'name', f.original_name, 'size', f.size_bytes)

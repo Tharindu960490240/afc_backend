@@ -17,4 +17,9 @@ const setAuthorised = asyncHandler(async (req, res) => {
   res.json({ success: true, data: user });
 });
 
-module.exports = { list, setStatus, setAuthorised };
+const resetMfa = asyncHandler(async (req, res) => {
+  await require("../services/mfaService").adminReset(req.user, req.params.id, clientInfo(req));
+  res.json({ success: true, message: "Two-step sign-in was cleared. The person sets it up again at their next sign-in." });
+});
+
+module.exports = { list, setStatus, setAuthorised, resetMfa };

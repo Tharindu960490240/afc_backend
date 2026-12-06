@@ -167,7 +167,7 @@ async function createMaterial(actor, body, ctx) {
   let key = null;
   let id;
   try {
-    const saved = await storage.save(up.buffer, up.ext, "coms");
+    const saved = await storage.save(up.buffer, up.ext, "coms", { actorId: actor.id });
     key = saved.key;
     id = await withTransaction(async (client) => {
       const fileId = await ddRepo.insertFile(client, { kind: "marketing_material", name: up.name, ...saved, mime: up.mime, actorId: actor.id });

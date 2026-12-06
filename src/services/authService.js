@@ -2,7 +2,8 @@ const env = require("../config/env");
 const AppError = require("../utils/AppError");
 const { withTransaction } = require("../config/db");
 const { hashPassword, comparePassword, DUMMY_HASH } = require("../utils/password");
-const { signAccessToken } = require("../utils/jwt");
+const { signAccessToken, signPending, verifyPending } = require("../utils/jwt");
+const mfa = require("./mfaService");
 const { generateToken, hashToken } = require("../utils/tokens");
 const userRepo = require("../repositories/userRepo");
 const resetRepo = require("../repositories/resetRepo");
@@ -27,6 +28,7 @@ const toPublicUser = (u) => ({
   role: u.role,
   status: u.status,
   profile_image: u.profile_image || null,
+  mfa_enabled: Boolean(u.mfa_enabled_at),
 });
 
 async function login(emailAddress, password, ctx) {
@@ -60,9 +62,53 @@ async function login(emailAddress, password, ctx) {
     throw new AppError(403, NOT_ACTIVE[user.status] || NOT_ACTIVE.suspended);
   }
 
+  // Two-step sign-in (Phase 6). The password alone is not enough once it is on for this person.
+  if (mfa.enabledFor(user)) {
+    await audit.log({ actorId: user.id, action: "auth.login_password_ok", metadata: { next: "mfa" }, ...ctx });
+    return { mfa_required: true, mfa_token: signPending(user, "mfa") };
+  }
+  if (mfa.requiredFor(user)) {
+    // the college requires it for staff: this person must set it up now, before getting in
+    await audit.log({ actorId: user.id, action: "auth.login_password_ok", metadata: { next: "mfa_setup" }, ...ctx });
+    return { mfa_setup_required: true, mfa_token: signPending(user, "mfa_setup", 15) };
+  }
+
+  return completeLogin(user, ctx);
+}
+
+async function completeLogin(user, ctx, method = "password") {
   await userRepo.registerSuccessfulLogin(user.id);
-  await audit.log({ actorId: user.id, action: "auth.login", ...ctx });
-  return { token: signAccessToken(user), user: toPublicUser(user) };
+  await audit.log({ actorId: user.id, action: "auth.login", metadata: { method }, ...ctx });
+  return { token: signAccessToken(user), user: toPublicUser(await userRepo.findById(user.id)) };
+}
+
+// the person who owns a pending token, if it is still good
+async function pendingUser(mfaToken, purpose) {
+  let payload;
+  try { payload = verifyPending(mfaToken, purpose); } catch { throw new AppError(401, "This sign-in step has expired. Please sign in again."); }
+  const user = await userRepo.findById(payload.sub);
+  if (!user || user.status !== "active" || user.token_version !== payload.tv) throw new AppError(401, "This sign-in step has expired. Please sign in again.");
+  return user;
+}
+
+// step two: the code from the authenticator app (or a recovery code)
+async function verifyMfa(mfaToken, code, ctx) {
+  const user = await pendingUser(mfaToken, "mfa");
+  const r = await mfa.checkCode(user, code, ctx);
+  const done = await completeLogin(user, ctx, "password+mfa");
+  return { ...done, recovery_left: r.recovery_left };
+}
+
+// forced set-up at sign-in: start (secret + link), then finish with the first code
+async function mfaSetupStart(mfaToken) {
+  const user = await pendingUser(mfaToken, "mfa_setup");
+  return mfa.beginSetup(user);
+}
+async function mfaSetupFinish(mfaToken, code, ctx) {
+  const user = await pendingUser(mfaToken, "mfa_setup");
+  const { recovery_codes } = await mfa.finishSetup(user, code, ctx);
+  const done = await completeLogin(await userRepo.findById(user.id), ctx, "password+mfa");
+  return { ...done, recovery_codes };
 }
 
 // Always resolves the same way, whether or not the email exists (no account enumeration).
@@ -126,4 +172,4 @@ async function changePassword(user, currentPassword, newPassword, ctx) {
   return { token: signAccessToken(updated) }; // old tokens are now invalid, hand back a fresh one
 }
 
-module.exports = { login, forgotPassword, checkResetToken, resetPassword, changePassword, toPublicUser };
+module.exports = { login, completeLogin, verifyMfa, mfaSetupStart, mfaSetupFinish, forgotPassword, checkResetToken, resetPassword, changePassword, toPublicUser };

@@ -51,7 +51,7 @@ async function list(actor, agentId) {
 async function addDocument({ agent, actorId, byAgent, body, ctx }) {
   if (!settings.docKinds()[body.kind]?.active) throw new AppError(400, "Please check the highlighted fields.", { errors: { kind: "Choose a document type from the list" } });
   const up = parseUpload(body.file);
-  const saved = await storage.save(up.buffer, up.ext, "coms");
+  const saved = await storage.save(up.buffer, up.ext, "coms", { actorId });
   const id = await withTransaction(async (client) => {
     const fileId = await ddRepo.insertFile(client, { kind: "agent_document", name: up.name, ...saved, mime: up.mime, actorId });
     if (body.kind !== "other") await repo.supersede(client, agent.id, body.kind, actorId);

@@ -153,7 +153,7 @@ async function approve(actor, id, body, ctx) {
       const full = await repo.findForDocument(id, client);
       const pdf = await agreementPdf.render(full);
       finalPdf = pdf;
-      const saved = await storage.save(pdf, "pdf");
+      const saved = await storage.save(pdf, "pdf", "agreements", { trusted: true });
       storedKey = saved.key;
       await repo.addFile(client, {
         agreementId: id, kind: "final", ...saved, mime: "application/pdf", uploadedBy: actor.id,
@@ -163,7 +163,7 @@ async function approve(actor, id, body, ctx) {
       // certificate of appointment (E1-5), stored next to the signed agreement
       const cert = await certificatePdf.render(await repo.findForDocument(id, client));
       certPdf = cert;
-      const certSaved = await storage.save(cert, "pdf");
+      const certSaved = await storage.save(cert, "pdf", "agreements", { trusted: true });
       certKey = certSaved.key;
       await repo.addFile(client, {
         agreementId: id, kind: "certificate", ...certSaved, mime: "application/pdf", uploadedBy: actor.id,

@@ -210,7 +210,7 @@ async function issueLetter(actor, id, ctx) {
   checkSchedule(app, { tuition: l.tuition_fee, material: l.material_fee ?? 0 }, l.schedule, l.details);
   if (!cfg.loo_terms || !cfg.loo_accepting) throw new AppError(409, "The terms and the acceptance wording are empty. Add them on the Application settings screen.");
   const buffer = await offerPdf.render(offerData(app, l, cfg, await course(app)));
-  const saved = await storage.save(buffer, "pdf", "students");
+  const saved = await storage.save(buffer, "pdf", "students", { trusted: true });
   try {
     await withTransaction(async (client) => {
       const fileId = await ddRepo.insertFile(client, { kind: "letter_of_offer", name: `Letter of Offer - ${main.clean(main.studentName(app))} - ${app.ref_no}.pdf`, ...saved, mime: "application/pdf", actorId: actor.id });
@@ -260,7 +260,7 @@ async function recordCoe(actor, id, body, ctx) {
   if (app.status !== S.DECISION_MADE || !app.payment_confirmed_at) throw new AppError(409, "A CoE can be recorded once payment has been confirmed.");
   if (body.issued_on > calendar.localDate()) throw fieldError("issued_on", "The date is in the future");
   let saved = null; let up = null;
-  if (body.file) { up = parseUpload(body.file); saved = await storage.save(up.buffer, up.ext, "students"); }
+  if (body.file) { up = parseUpload(body.file); saved = await storage.save(up.buffer, up.ext, "students", { actorId: actor.id }); }
   try {
     await withTransaction(async (client) => {
       const fileId = saved ? await ddRepo.insertFile(client, { kind: "coe_confirmation", name: up.name, ...saved, mime: up.mime, actorId: actor.id }) : null;
@@ -302,7 +302,7 @@ async function issueVoe(actor, id, body, ctx) {
       ["Course End Date", dmy(det.end_date)], ["Location", det.study_location || app.campus_name || ""]] },
   ];
   const buffer = await pdf.renderVoe({ title: "Verification of Enrolment", before, after, tables, ref: app.ref_no });
-  const saved = await storage.save(buffer, "pdf", "students");
+  const saved = await storage.save(buffer, "pdf", "students", { trusted: true });
   try {
     await withTransaction(async (client) => {
       const fileId = await ddRepo.insertFile(client, { kind: "voe", name: `Verification of Enrolment - ${main.clean(main.studentName(app))} - ${app.ref_no}.pdf`, ...saved, mime: "application/pdf", actorId: actor.id });

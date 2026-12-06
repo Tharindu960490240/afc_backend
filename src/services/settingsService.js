@@ -68,6 +68,9 @@ const signatureImage = () => {
   return v && v.data ? Buffer.from(v.data, "base64") : null;
 };
 
+// any stored setting by key (digest, security ...), or the fallback
+const value = (key, fallback = null) => (data().values[key] === undefined ? fallback : data().values[key]);
+
 // ---- onboarding task templates ----
 const taskTemplates = () => data().tasks;
 
@@ -81,6 +84,6 @@ async function save(key, value, actorId) {
 const remove = async (key) => { await query(`DELETE FROM settings WHERE key = $1`, [key]); await reload(); };
 
 module.exports = {
-  ensureFresh, reload, save, remove, TIMER_DEFAULTS,
+  ensureFresh, reload, save, remove, value, TIMER_DEFAULTS,
   allQuestions, questions, allDocTypes, docKinds, requiredDocKinds, timers, collegeValues, signatureImage, taskTemplates,
 };

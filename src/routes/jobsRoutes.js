@@ -15,4 +15,11 @@ router.get("/daily", asyncHandler(async (req, res) => {
   const coms = await require("../jobs/comsDaily").run();
   res.json({ success: true, reminders, coms });
 }));
+// Monday morning digest for administrators (Vercel Cron: weekly). Safe to call more than once a day.
+router.get("/weekly", asyncHandler(async (req, res) => {
+  const [scheme, token] = (req.get("authorization") || "").split(" ");
+  if (!env.cronSecret || scheme !== "Bearer" || !token || !same(token, env.cronSecret)) throw new AppError(401, "Not allowed.");
+  await require("../services/settingsService").ensureFresh();
+  res.json({ success: true, digest: await require("../services/digestService").send() });
+}));
 module.exports = router;

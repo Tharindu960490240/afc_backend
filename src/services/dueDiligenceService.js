@@ -44,7 +44,7 @@ function mustBeInReview(a) {
 
 async function saveFile(client, file, kind, actorId) {
   const up = parseUpload(file);
-  const saved = await storage.save(up.buffer, up.ext, "coms");
+  const saved = await storage.save(up.buffer, up.ext, "coms", { actorId });
   const id = await repo.insertFile(client, { kind, name: up.name, ...saved, mime: up.mime, actorId });
   return { id, key: saved.key };
 }

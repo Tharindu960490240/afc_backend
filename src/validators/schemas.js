@@ -20,6 +20,21 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => {
 }, "Invalid date of birth");
 
 const login = z.object({ email, password: z.string().min(1).max(200) });
+const mfaToken = z.string().min(20).max(2000);
+const mfaVerify = z.object({ mfa_token: mfaToken, code: z.string().trim().min(6).max(12) });
+const mfaSetupStart = z.object({ mfa_token: mfaToken });
+const mfaSetupFinish = z.object({ mfa_token: mfaToken, code: z.string().trim().regex(/^\d{3}\s?\d{3}$/, "Enter the 6 digits from your app") });
+const mfaCode = z.object({ code: z.string().trim().regex(/^\d{3}\s?\d{3}$/, "Enter the 6 digits from your app") });
+const mfaCodeOrRecovery = z.object({ code: z.string().trim().min(6).max(12) });
+const mfaDisable = z.object({ password: z.string().min(1).max(200), code: z.string().trim().min(6).max(12) });
+const microsoftCallback = z.object({ code: z.string().min(10).max(4000), state: z.string().min(20).max(4000) });
+const securityPolicy = z.object({ mfa_required: z.boolean(), microsoft_login: z.boolean() }).partial().refine((v) => Object.keys(v).length > 0, "Nothing to change");
+const digestSettings = z.object({ enabled: z.boolean() });
+const reportRange = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  format: z.enum(["json", "csv"]).optional(),
+});
 const forgotPassword = z.object({ email });
 const resetPassword = z.object({ token, password });
 const changePassword = z.object({ currentPassword: z.string().min(1).max(200), newPassword: password });
@@ -555,6 +570,7 @@ module.exports = {
   upload, createReferee, updateReferee, refereeParams, checkParams, phoneCheck, referenceOutcome, referenceAnswers,
   dueDiligenceCheck, declarations, decision, sendAgentAgreement, taskCreate, taskComplete, taskAssign, tasksQuery, publicToken, fileParams, cancelTask,
   login, forgotPassword, resetPassword, changePassword, updateProfile,
+  mfaVerify, mfaSetupStart, mfaSetupFinish, mfaCode, mfaCodeOrRecovery, mfaDisable, microsoftCallback, securityPolicy, digestSettings, reportRange,
   registerAgent, submitApplication, verifyAgent, registrationListQuery, rejectRegistration,
   createInvitation, acceptSchemas, listQuery, userStatus, idParam, token,
   sendAgreement, signAgreement, approveAgreement, saveTemplate, previewTemplate, rejectAgreement, cancelAgreement, agreementFileParams, agreementListQuery, agentsQuery,

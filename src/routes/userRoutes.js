@@ -10,6 +10,7 @@ router.patch("/:id/authorised", authenticate, requireRole("admin", "ceo"), valid
 router.use(authenticate, requireRole("admin"));
 router.get("/export", limits.sensitive, validate(s.listQuery, "query"), exp.users);
 router.get("/", validate(s.listQuery, "query"), ctrl.list);
+router.post("/:id/reset-mfa", limits.sensitive, validate(s.idParam, "params"), ctrl.resetMfa);
 router.patch("/:id/status", validate(s.idParam, "params"), validate(s.userStatus), ctrl.setStatus);
 
 module.exports = router;

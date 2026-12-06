@@ -450,6 +450,14 @@ function sendDecisionTimer({ to, firstName, agentName, level, daysLeft, link }) 
   });
 }
 
+// Phase 6: weekly digest for administrators. `paragraphs` are already written by digestService.
+function sendWeeklyDigest({ to, firstName, subject, preheader, paragraphs, link }) {
+  return deliver(to, subject, {
+    preheader, title: "Weekly compliance digest", greeting: `Hello ${firstName},`, paragraphs,
+    action: { text: "Open the compliance dashboard", url: link },
+  });
+}
+
 // E5-1: reminders and escalation
 function sendTaskAlert({ to, firstName, title, agentName, dueDate, level, link }) {
   const heading = level === "escalated" ? "Task escalated" : level === "overdue" ? "Task overdue" : "Task due soon";
@@ -703,7 +711,7 @@ function sendTermsReport({ to, firstName, agencyName, country, commission, bonus
 
 module.exports = {
   sendInfoRequest, sendTermsReport,
-  sendReferenceRequest, sendReferenceReceived, sendAgentDecision, sendDecisionTimer, sendTaskAlert, sendTaskAssigned, sendInductionScheduled, sendInductionReminder, sendAgentWelcome, sendOnlineInductionComplete, sendMaterialUpdate, sendBroadcast, sendCorrectiveAction, sendCorrectiveStaffAlert,
+  sendWeeklyDigest, sendReferenceRequest, sendReferenceReceived, sendAgentDecision, sendDecisionTimer, sendTaskAlert, sendTaskAssigned, sendInductionScheduled, sendInductionReminder, sendAgentWelcome, sendOnlineInductionComplete, sendMaterialUpdate, sendBroadcast, sendCorrectiveAction, sendCorrectiveStaffAlert,
   sendAgentVerification, sendRegistrationExists, sendAgentPending, sendApplicationReceived, sendAgentRegistrationToAdmin, sendNewApplicationToStaff,
   sendAgentApproved, sendAgentRejected, sendStudentAppReceived, sendStudentAppToStaff, sendStudentAppInfoRequest, sendStudentAppDecision, sendStudentAppDueAlert, sendStudentAppReadyForCoe, sendStudentAppDraftReminder, sendStudentAppUpdate,
   outbox, flushEmails, sendInvitation, sendPasswordReset, sendPasswordChanged,

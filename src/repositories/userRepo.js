@@ -1,6 +1,6 @@
 const { query } = require("../config/db");
 
-const PUBLIC_COLUMNS = `id, email, first_name, last_name, phone, role, status, profile_image, last_login_at, created_at, is_authorised_staff`;
+const PUBLIC_COLUMNS = `id, email, first_name, last_name, phone, role, status, profile_image, last_login_at, created_at, is_authorised_staff, (mfa_enabled_at IS NOT NULL) AS mfa_enabled`;
 
 const findByEmail = async (email) =>
   (await query("SELECT * FROM users WHERE lower(email) = lower($1)", [email])).rows[0];

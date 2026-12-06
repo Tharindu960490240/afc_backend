@@ -18,7 +18,7 @@ async function main() {
   for (const [label, file] of FORMS) {
     if ((await pool.query("SELECT 1 FROM student_forms WHERE label = $1", [label])).rowCount) { console.log(`Already loaded: ${label}`); continue; }
     const buffer = fs.readFileSync(path.join(__dirname, "..", "seed-files", file));
-    const saved = await storage.save(buffer, "pdf", "forms");
+    const saved = await storage.save(buffer, "pdf", "forms", { trusted: true });
     await withTransaction(async (client) => {
       const fileId = await ddRepo.insertFile(client, { kind: "student_form", name: file, ...saved, mime: "application/pdf", actorId: admin ? admin.id : null });
       await repo.insertForm(client, { label, fileId, userId: admin ? admin.id : null });

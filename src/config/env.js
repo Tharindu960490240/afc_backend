@@ -40,6 +40,23 @@ const env = {
   maxFailedLogins: num(process.env.MAX_FAILED_LOGINS, 5),
   lockoutMinutes: num(process.env.LOCKOUT_MINUTES, 15),
 
+  // virus check of uploads (Phase 6). Built-in checks always run; set CLAMAV_HOST to add the ClamAV engine.
+  virusScan: {
+    clamHost: process.env.CLAMAV_HOST || "",
+    clamPort: num(process.env.CLAMAV_PORT, 3310),
+    timeoutMs: num(process.env.CLAMAV_TIMEOUT_MS, 20000),
+    failOpen: bool(process.env.VIRUS_SCAN_FAIL_OPEN, false), // false = refuse the upload when ClamAV is set up but unreachable
+  },
+  // Two-step sign-in and Microsoft 365 sign-in (Phase 6)
+  mfaKey: process.env.MFA_ENCRYPTION_KEY || "", // optional; defaults to a key derived from JWT_SECRET
+  ms: {
+    tenantId: process.env.MS_TENANT_ID || "",
+    clientId: process.env.MS_CLIENT_ID || "",
+    clientSecret: process.env.MS_CLIENT_SECRET || "",
+    redirectUri: process.env.MS_REDIRECT_URI || "", // default: FRONTEND_URL + /auth/microsoft/callback
+  },
+  digestCronEnabled: bool(process.env.WEEKLY_DIGEST_CRON, true),
+
   email: {
     mode: process.env.EMAIL_MODE || "console",
     host: process.env.SMTP_HOST,

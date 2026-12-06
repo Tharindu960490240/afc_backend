@@ -11,6 +11,7 @@ const fsp = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
 const env = require("../config/env");
+const virusScan = require("./virusScan");
 
 const baseDir = path.resolve(env.uploadDir);
 
@@ -21,8 +22,12 @@ const resolveKey = (key) => {
   return full;
 };
 
-// Saves the buffer, returns { key, sha256, size }.
-async function save(buffer, ext, folder = "agreements") {
+// Saves the buffer, returns { key, sha256, size, scan }.
+// Every file is virus-checked first (see virusScan.js). Only PDFs the portal makes itself pass { trusted: true }.
+async function save(buffer, ext, folder = "agreements", opts = {}) {
+  const scan = opts.trusted
+    ? { status: "generated", engine: null, at: new Date() }
+    : await virusScan.check(buffer, { ext: String(ext).toLowerCase(), context: opts });
   const now = new Date();
   const key = path.posix.join(
     folder,
@@ -36,6 +41,7 @@ async function save(buffer, ext, folder = "agreements") {
   return {
     key,
     size: buffer.length,
+    scan,
     sha256: crypto.createHash("sha256").update(buffer).digest("hex"),
   };
 }

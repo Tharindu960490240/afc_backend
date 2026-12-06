@@ -221,7 +221,7 @@ async function complete(actor, id, { note, file }, ctx) {
       let fileId = null;
       if (file) {
         const up = parseUpload(file);
-        const saved = await storage.save(up.buffer, up.ext, "coms");
+        const saved = await storage.save(up.buffer, up.ext, "coms", { actorId: actor.id });
         key = saved.key;
         fileId = await ddRepo.insertFile(client, { kind: "task_evidence", name: up.name, ...saved, mime: up.mime, actorId: actor.id });
       }

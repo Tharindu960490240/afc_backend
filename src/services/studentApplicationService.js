@@ -180,7 +180,7 @@ async function addDocument(user, id, body, ctx) {
   const types = await repo.docTypes();
   if (!types.some((t) => t.key === body.kind && t.active)) throw fieldErrors({ kind: "Choose a document type from the list" });
   const up = parseUpload(body.file);
-  const saved = await storage.save(up.buffer, up.ext, "students");
+  const saved = await storage.save(up.buffer, up.ext, "students", { actorId: user.id });
   try {
     await withTransaction(async (client) => {
       const fileId = await ddRepo.insertFile(client, { kind: "application_document", name: up.name, ...saved, mime: up.mime, actorId: user.id });
@@ -364,7 +364,7 @@ async function adminSaveDocTypes(actor, { items }, ctx) {
 async function adminUploadForm(actor, body, ctx) {
   need(actor, "settings");
   const up = parseUpload(body.file);
-  const saved = await storage.save(up.buffer, up.ext, "forms");
+  const saved = await storage.save(up.buffer, up.ext, "forms", { actorId: actor.id });
   try {
     await withTransaction(async (client) => {
       const fileId = await ddRepo.insertFile(client, { kind: "student_form", name: up.name, ...saved, mime: up.mime, actorId: actor.id });
