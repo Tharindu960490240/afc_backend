@@ -14,6 +14,11 @@ router.use("/settings", require("./settingsRoutes"));
 router.use("/courses", require("./courseRoutes"));
 router.use("/student-applications", require("./studentApplicationRoutes"));
 router.use("/reports", require("./reportRoutes"));
+const p78 = require("./phase78Routes");
+router.use("/commission", p78.commission);
+router.use("/bonus", p78.bonus);
+router.use("/portfolio", p78.portfolio);
+router.use("/lifecycle", p78.lifecycle);
 router.use("/jobs", require("./jobsRoutes"));
 // received email, posted by the mail service with a shared secret (INBOUND_EMAIL_SECRET), is logged against the agent
 router.post("/inbound/email", require("../middlewares/rateLimit").sensitive, require("../middlewares/validate")(require("../validators/schemas").inboundEmail), require("../controllers/crmController").inboundEmail);

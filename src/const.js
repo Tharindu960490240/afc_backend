@@ -169,7 +169,32 @@ const APP_PERMS = Object.freeze({
   settings: [ROLES.ADMIN],
 });
 
+// Phase 7: commission. Who may do what (AFC requirements: staff approve, Accounts pay, only Authorised Staff set bonuses).
+const COMMISSION_PERMS = Object.freeze({
+  read: STAFF_ROLES,
+  approve: [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.CEO, ROLES.MARKETING, ROLES.ACCOUNTS],
+  override: [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.CEO], // a manager must approve an invoice that fails an eligibility check
+  pay: [ROLES.ADMIN, ROLES.ACCOUNTS],
+  facts: [ROLES.ADMIN, ROLES.ACCOUNTS, ROLES.DIRECTOR],
+  clawback: [ROLES.ADMIN, ROLES.ACCOUNTS, ROLES.DIRECTOR, ROLES.CEO],
+  settings: [ROLES.ADMIN],
+});
+// Phase 8: termination. Immediate termination needs the CEO's final sign-off.
+const TERMINATION_PERMS = Object.freeze({
+  notice: [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.CEO, ROLES.MARKETING],
+  immediate: [ROLES.ADMIN, ROLES.CEO],
+  enquiry: [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.CEO, ROLES.MARKETING, ROLES.COMPLIANCE],
+});
+const IMMEDIATE_GROUNDS = Object.freeze({
+  misleading_recruitment: "Misleading or deceptive recruitment",
+  regulator_cooperation: "Failure to cooperate with regulators",
+  regulatory_investigation: "Subject to a regulatory investigation",
+  cricos_risk: "Risk to AFC's CRICOS registration",
+  integrity_breach: "Breach of integrity obligations",
+});
+
 module.exports = {
+  COMMISSION_PERMS, TERMINATION_PERMS, IMMEDIATE_GROUNDS,
   APP_STATUS, APP_PERMS,
   ROLES, ROLE_LIST, STAFF_ROLES, INVITE_PERMISSIONS, PASSWORD_REGEX,
   AGENT_STATUS, AGENT_TIERS, RISK_RATINGS, PERSON_ROLES, AGENT_PERMS, INDUCTION_PERMS, MATERIAL_CATEGORIES, CRM_PERMS, COMM_TYPES, AGENT_TRANSITIONS,

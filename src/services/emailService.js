@@ -709,7 +709,19 @@ function sendTermsReport({ to, firstName, agencyName, country, commission, bonus
   });
 }
 
+// A plain notice: a short heading, a few paragraphs and an optional button. Used for commission, enquiry and termination messages.
+function sendNotice({ to, firstName, subject, preheader, title, paragraphs, link, linkText }) {
+  return deliver(to, subject, {
+    preheader: preheader || subject,
+    title: title || subject,
+    greeting: `Hello ${firstName || "there"},`,
+    paragraphs,
+    ...(link ? { action: { text: linkText || "Open the portal", url: link } } : {}),
+  });
+}
+
 module.exports = {
+  sendNotice,
   sendInfoRequest, sendTermsReport,
   sendWeeklyDigest, sendReferenceRequest, sendReferenceReceived, sendAgentDecision, sendDecisionTimer, sendTaskAlert, sendTaskAssigned, sendInductionScheduled, sendInductionReminder, sendAgentWelcome, sendOnlineInductionComplete, sendMaterialUpdate, sendBroadcast, sendCorrectiveAction, sendCorrectiveStaffAlert,
   sendAgentVerification, sendRegistrationExists, sendAgentPending, sendApplicationReceived, sendAgentRegistrationToAdmin, sendNewApplicationToStaff,
