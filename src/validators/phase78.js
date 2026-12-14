@@ -25,17 +25,26 @@ const factsBody = z.object({
   tuition_received_on: ymd.nullable().optional(),
   refunded_amount: money.optional(),
   refunded_on: ymd.nullable().optional(),
+  location_override: z.enum(["onshore", "offshore"]).nullable().optional(),
 }).strict().refine((v) => Object.keys(v).length > 0, "Nothing to change");
 const demandBody = z.object({ claw_amount: money.optional(), text: text(4000).optional() }).strict();
 const repaidBody = z.object({ repaid_on: ymd, repaid_amount: money }).strict();
 const waiveBody = z.object({ reason: text(1000).min(3, "Please give a reason") }).strict();
 const clawQuery = z.object({ status: z.enum(["flagged", "demanded", "repaid", "waived"]).optional() });
 const commissionSettings = z.object({
-  vet_pct: z.coerce.number().min(0).max(100), elicos_pct: z.coerce.number().min(0).max(100), min_attendance_pct: z.coerce.number().min(0).max(100),
+  vet_pct: z.coerce.number().min(0).max(100), elicos_pct: z.coerce.number().min(0).max(100), offshore_pct: z.coerce.number().min(0).max(100).nullable().optional(), min_attendance_pct: z.coerce.number().min(0).max(100),
   attendance_weeks: z.coerce.number().int().min(0).max(26), pay_within_days: z.coerce.number().int().min(1).max(365), accounts_alert_day: z.coerce.number().int().min(1).max(365),
   clawback_business_days: z.coerce.number().int().min(1).max(60), transfer_cutoff: ymd, bonus_min_weeks: z.coerce.number().int().min(0).max(520),
   invoice_note: text(1000), clawback_text: text(4000),
 }).partial().strict();
+
+// ---------------- commission rates per agent
+const rateBody = z.object({
+  category: z.enum(["onshore_vet", "elicos", "offshore"]), rate_pct: z.coerce.number().min(0).max(100), effective_from: ymd, effective_to: ymd.nullable().optional(),
+  agreement_ref: z.string().trim().max(200).optional().or(z.literal("")), notes: z.string().trim().max(1000).optional().or(z.literal("")),
+}).strict();
+const rateCancel = z.object({ reason: z.string().trim().min(1, "Please give a reason").max(500) }).strict();
+const rateParam = z.object({ agentId: z.string().uuid(), rateId: z.string().uuid() });
 
 // ---------------- bonus
 const bonusBody = z.object({
@@ -62,5 +71,5 @@ const enquirySettings = z.object({ due_days: z.coerce.number().int().min(1).max(
 
 module.exports = {
   idParam, agentParam, submitInvoice, staffQuery, approveBody, rejectBody, payBody, factsBody, demandBody, repaidBody, waiveBody, clawQuery, commissionSettings,
-  bonusBody, portfolioQuery, axRef, importBody, enquiryBody, enquiryAnswer, noticeBody, withdrawBody, terminationSettings, enquirySettings,
+  rateBody, rateCancel, rateParam, bonusBody, portfolioQuery, axRef, importBody, enquiryBody, enquiryAnswer, noticeBody, withdrawBody, terminationSettings, enquirySettings,
 };

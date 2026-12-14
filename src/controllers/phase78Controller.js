@@ -31,6 +31,12 @@ const clawAct = (action) => h((req) => commission.clawbackAction(req.user, req.p
 const getCommissionSettings = h((req) => commission.getSettings(req.user));
 const putCommissionSettings = h((req) => commission.saveSettings(req.user, req.body, clientInfo(req)));
 
+// ---- commission rates per agent
+const ratesOverview = h((req) => commission.rates.overview(req.user, commission.cfg()));
+const ratesList = h((req) => commission.rates.list(req.user, req.params.agentId));
+const ratesAdd = h((req) => commission.rates.add(req.user, req.params.agentId, req.body, clientInfo(req)), 201);
+const ratesCancel = h((req) => commission.rates.cancel(req.user, req.params.agentId, req.params.rateId, req.body.reason, clientInfo(req)));
+
 // ---- bonus
 const bonusOverview = h((req) => bonus.overview(req.user));
 const bonusGet = h((req) => bonus.get(req.user, req.params.agentId));
@@ -69,7 +75,7 @@ const saveSetting = (key) => h(async (req) => {
 
 module.exports = {
   eligible, submitInvoice, mine, mineOne, staffList, staffGet, approve, reject, pay, getFacts, setFacts, clawbacks, clawAct, getCommissionSettings, putCommissionSettings,
-  bonusOverview, bonusGet, bonusSet, bonusHistory,
+  ratesOverview, ratesList, ratesAdd, ratesCancel, bonusOverview, bonusGet, bonusSet, bonusHistory,
   portfolioMine, portfolioOne, portfolioImport, portfolioLog, portfolioAsAgent, portfolioSetRef,
   enquirySend, enquiryStaff, enquiryMine, enquiryAnswer, noticeGive, terminationsFor, terminationList, terminationApprove, terminationWithdraw, terminationConfig,
   saveTermination: saveSetting("termination"), saveEnquiry: saveSetting("monitoring_enquiry"),

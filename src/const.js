@@ -178,6 +178,7 @@ const COMMISSION_PERMS = Object.freeze({
   facts: [ROLES.ADMIN, ROLES.ACCOUNTS, ROLES.DIRECTOR],
   clawback: [ROLES.ADMIN, ROLES.ACCOUNTS, ROLES.DIRECTOR, ROLES.CEO],
   settings: [ROLES.ADMIN],
+  rates: [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.CEO], // per-agent commission rates (Schedule 1 of the agreement)
 });
 // Phase 8: termination. Immediate termination needs the CEO's final sign-off.
 const TERMINATION_PERMS = Object.freeze({

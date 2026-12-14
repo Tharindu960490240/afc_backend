@@ -11,9 +11,10 @@ const email = require("./emailService");
 const audit = require("../repositories/auditRepo");
 const taskRepo = require("../repositories/taskRepo");
 const agentRepo = require("../repositories/comsAgentRepo");
+const rates = require("./commissionRateService");
 
 const DEFAULTS = {
-  vet_pct: 35, elicos_pct: 30, min_attendance_pct: 80, attendance_weeks: 4, pay_within_days: 42, accounts_alert_day: 35,
+  vet_pct: 35, elicos_pct: 30, offshore_pct: null, min_attendance_pct: 80, attendance_weeks: 4, pay_within_days: 42, accounts_alert_day: 35,
   clawback_business_days: 10, transfer_cutoff: "2026-03-31", bonus_min_weeks: 52, invoice_note: "", clawback_text: "",
 };
 const cfg = () => ({ ...DEFAULTS, ...(settings.value("commission", {}) || {}) });
@@ -33,7 +34,7 @@ async function agentOf(user) {
 }
 
 // ---------------------------------------------------------------- the four conditions and the money
-const APP_SQL = `SELECT a.id, a.agent_id, a.status, a.coe_number, a.commencement_date, a.data, a.course_id, a.student_given_names, a.student_surname,
+const APP_SQL = `SELECT a.id, a.agent_id, a.status, a.coe_number, a.coe_issued_on, a.commencement_date, a.data, a.course_id, a.student_given_names, a.student_surname,
                         c.course_type, c.duration_weeks, c.name AS course_name, c.code AS course_code
                    FROM student_applications a LEFT JOIN courses c ON c.id = a.course_id`;
 
@@ -42,7 +43,7 @@ async function bonusConfig(agentId) {
 }
 
 // Works out the checks, the base commission and any bonus for one application. Nothing is saved here.
-async function evaluate(app, agent, { claimed = null, today = calendar.localDate() } = {}) {
+async function evaluate(app, agent, { claimed = null, today = calendar.localDate(), locked = null } = {}) {
   const c = cfg();
   const facts = (await query(`SELECT * FROM commission_student_facts WHERE application_id = $1`, [app.id])).rows[0] || {};
   const port = app.coe_number
@@ -80,8 +81,16 @@ async function evaluate(app, agent, { claimed = null, today = calendar.localDate
   // base commission on tuition actually received, less refunds (EAA Schedule 1)
   const basis = round2(Math.max(0, (received || 0) - refunded));
   const type = app.course_type || "VET";
-  const rate = Number(type === "ELICOS" ? (agent.commission_elicos_pct ?? c.elicos_pct) : (agent.commission_vet_pct ?? c.vet_pct));
-  const base = round2((basis * rate) / 100);
+  // The rate: the one in force for this agent on the day the student enrolled (CoE date, else start date). An invoice that was
+  // already sent keeps the rate it was worked out with ("locked"), so a later change never alters it.
+  const where = rates.locationOf(app, facts);
+  const category = locked ? locked.category : rates.categoryFor(type, where.value);
+  const rateDate = locked ? locked.date : ymd(app.coe_issued_on) || ymd(app.commencement_date) || today;
+  const found = locked ? { rate: locked.rate, source: locked.source } : await rates.resolve(agent, category, rateDate, c);
+  const rate = found.rate === null ? null : Number(found.rate);
+  if (rate === null) checks.push({ key: "rate", label: "Commission rate set", result: "fail", detail: `No ${rates.LABELS[category]} rate has been set for this agent. AFC must set it before an invoice can be worked out.` });
+  const rateInfo = { category, label: rates.LABELS[category], source: found.source, date: rateDate, location: where.value, location_by: where.by };
+  const base = round2((basis * (rate || 0)) / 100);
 
   // bonus: only where an authorised person switched it on, it has not expired, the student is new and the course is long enough
   let bonus = 0; let bonusNote = null; let authorisedBy = null;
@@ -98,7 +107,7 @@ async function evaluate(app, agent, { claimed = null, today = calendar.localDate
       bonusNote = `No bonus: ${!inWindow ? "the bonus is not in its dates" : !newStudent ? "the student did not start during the bonus dates" : `the course is shorter than ${c.bonus_min_weeks} weeks`}.`;
     }
   }
-  return { checks, facts, basis, rate, base, bonus, bonusNote, authorisedBy, type, total: round2(base + bonus), refunded };
+  return { checks, facts, basis, rate, rateInfo, base, bonus, bonusNote, authorisedBy, type, total: round2(base + bonus), refunded };
 }
 
 const passed = (checks, key) => (checks.find((x) => x.key === key) || {}).result === "pass";
@@ -116,10 +125,11 @@ async function eligible(user) {
     out.push({
       application_id: a.id, student_name: `${a.student_given_names || ""} ${a.student_surname || ""}`.trim(), coe_number: a.coe_number,
       course: `${a.course_code ? `${a.course_code} ` : ""}${a.course_name || ""}`.trim(), course_type: ev.type, start_date: ymd(a.commencement_date),
-      checks: ev.checks, tuition_received: num(ev.facts.tuition_received), can_submit: passed(ev.checks, "attendance") && passed(ev.checks, "coe") && ev.checks.find((x) => x.key === "transfer").result !== "fail",
+      checks: ev.checks, tuition_received: num(ev.facts.tuition_received), rate_pct: ev.rate, rate_label: ev.rateInfo.label, can_submit: ev.rate !== null && passed(ev.checks, "attendance") && passed(ev.checks, "coe") && ev.checks.find((x) => x.key === "transfer").result !== "fail",
     });
   }
-  return { rate_vet: Number(agent.commission_vet_pct ?? cfg().vet_pct), rate_elicos: Number(agent.commission_elicos_pct ?? cfg().elicos_pct), invoice_note: cfg().invoice_note, students: out };
+  const cur = await rates.current(agent, cfg());
+  return { rate_vet: cur.onshore_vet.rate, rate_elicos: cur.elicos.rate, rate_offshore: cur.offshore.rate, rates: cur, invoice_note: cfg().invoice_note, students: out };
 }
 
 async function submit(user, body, ctx) {
@@ -132,16 +142,17 @@ async function submit(user, body, ctx) {
   if (!passed(ev.checks, "attendance")) throw new AppError(409, `The invoice cannot be sent yet: ${ev.checks.find((x) => x.key === "attendance").detail}`);
   const transfer = ev.checks.find((x) => x.key === "transfer");
   if (transfer.result === "fail") throw new AppError(409, "Commission is not payable for this student (National Code Standard 4.7 to 4.8).");
+  if (ev.rate === null) throw new AppError(409, "AFC has not set your commission rate for this kind of student yet. Please contact AFC.");
   const today = calendar.localDate();
   const dueOn = calendar.addDays(today, Number(cfg().pay_within_days));
   let invoice;
   try {
     invoice = (await query(
       `INSERT INTO commission_invoices (agent_id, application_id, invoice_number, invoice_date, student_name, coe_number, course_type, tuition_claimed, tuition_basis,
-         rate_pct, base_amount, bonus_amount, bonus_note, bonus_authorised_by, total_amount, checks, submitted_by, due_on)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+         rate_pct, base_amount, bonus_amount, bonus_note, bonus_authorised_by, total_amount, checks, submitted_by, due_on, rate_category, rate_source, rate_date)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
       [agent.id, a.id, body.invoice_number, body.invoice_date, `${a.student_given_names || ""} ${a.student_surname || ""}`.trim(), a.coe_number, ev.type,
-        body.tuition_claimed, ev.basis, ev.rate, ev.base, ev.bonus, ev.bonusNote, ev.authorisedBy, ev.total, JSON.stringify(ev.checks), user.id, dueOn])).rows[0];
+        body.tuition_claimed, ev.basis, ev.rate, ev.base, ev.bonus, ev.bonusNote, ev.authorisedBy, ev.total, JSON.stringify(ev.checks), user.id, dueOn, ev.rateInfo.category, ev.rateInfo.source, ev.rateInfo.date])).rows[0];
   } catch (err) {
     if (err.code === "23505") throw new AppError(409, err.constraint === "commission_invoice_number_uq" ? "You have already used that invoice number." : "An invoice has already been sent for this student.");
     throw err;
@@ -212,7 +223,7 @@ async function approve(actor, id, { override_reason: overrideReason } = {}, ctx)
     if (inv.bonus_authorised_by && Number(inv.bonus_authorised_by) === Number(actor.id)) throw new AppError(403, "You set this agent's bonus, so someone else must approve the invoice.");
     const app = (await client.query(`${APP_SQL} WHERE a.id = $1`, [inv.application_id])).rows[0];
     const agent = await agentRepo.findById(inv.agent_id);
-    const ev = await evaluate(app, agent, { claimed: Number(inv.tuition_claimed) });
+    const ev = await evaluate(app, agent, { claimed: Number(inv.tuition_claimed), locked: { rate: Number(inv.rate_pct), category: inv.rate_category || (app.course_type === "ELICOS" ? "elicos" : "onshore_vet"), source: inv.rate_source || "standard", date: ymd(inv.rate_date) } });
     const failing = ev.checks.filter((c) => c.result !== "pass");
     let basis = ev.basis; let base = ev.base; let bonus = ev.bonus; let total = ev.total;
     if (failing.length) {
@@ -271,8 +282,8 @@ async function pay(actor, id, { paid_on: paidOn, amount, reference }, ctx) {
 async function getFacts(actor, applicationId) {
   need(actor, "read");
   const f = (await query(`SELECT to_char(attendance_confirmed_on,'YYYY-MM-DD') AS attendance_confirmed_on, tuition_received, to_char(tuition_received_on,'YYYY-MM-DD') AS tuition_received_on,
-    refunded_amount, to_char(refunded_on,'YYYY-MM-DD') AS refunded_on FROM commission_student_facts WHERE application_id = $1`, [applicationId])).rows[0];
-  return f || { attendance_confirmed_on: null, tuition_received: null, tuition_received_on: null, refunded_amount: 0, refunded_on: null };
+    refunded_amount, to_char(refunded_on,'YYYY-MM-DD') AS refunded_on, location_override FROM commission_student_facts WHERE application_id = $1`, [applicationId])).rows[0];
+  return f || { attendance_confirmed_on: null, tuition_received: null, tuition_received_on: null, refunded_amount: 0, refunded_on: null, location_override: null };
 }
 
 async function setFacts(actor, applicationId, body, ctx) {
@@ -287,13 +298,14 @@ async function setFacts(actor, applicationId, body, ctx) {
     tuition_received_on: body.tuition_received_on === undefined ? before.tuition_received_on : body.tuition_received_on,
     refunded_amount: body.refunded_amount === undefined ? Number(before.refunded_amount) : body.refunded_amount,
     refunded_on: body.refunded_on === undefined ? before.refunded_on : body.refunded_on,
+    location_override: body.location_override === undefined ? before.location_override : body.location_override,
   };
   if (after.tuition_received !== null && after.refunded_amount > Number(after.tuition_received) + 0.009) throw new AppError(400, "The refund is more than the tuition received.", { errors: { refunded_amount: "More than the tuition received" } });
   await query(
-    `INSERT INTO commission_student_facts (application_id, attendance_confirmed_on, attendance_confirmed_by, tuition_received, tuition_received_on, refunded_amount, refunded_on, updated_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$3)
-     ON CONFLICT (application_id) DO UPDATE SET attendance_confirmed_on = $2, attendance_confirmed_by = $3, tuition_received = $4, tuition_received_on = $5, refunded_amount = $6, refunded_on = $7, updated_by = $3, updated_at = now()`,
-    [applicationId, after.attendance_confirmed_on, actor.id, after.tuition_received, after.tuition_received_on, after.refunded_amount, after.refunded_on]);
+    `INSERT INTO commission_student_facts (application_id, attendance_confirmed_on, attendance_confirmed_by, tuition_received, tuition_received_on, refunded_amount, refunded_on, location_override, updated_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$3)
+     ON CONFLICT (application_id) DO UPDATE SET attendance_confirmed_on = $2, attendance_confirmed_by = $3, tuition_received = $4, tuition_received_on = $5, refunded_amount = $6, refunded_on = $7, location_override = $8, updated_by = $3, updated_at = now()`,
+    [applicationId, after.attendance_confirmed_on, actor.id, after.tuition_received, after.tuition_received_on, after.refunded_amount, after.refunded_on, after.location_override]);
   await audit.log({ actorId: actor.id, action: "commission.facts_changed", entityType: "student_application", entityId: applicationId, before, after, ...ctx });
 
   // a refund after commission was paid: flag the clawback for staff (EAA: full clawback if tuition is refunded)
@@ -382,4 +394,4 @@ async function saveSettings(actor, body, ctx) {
   return next;
 }
 
-module.exports = { eligible, submit, listMine, getMine, staffList, staffGet, approve, reject, pay, getFacts, setFacts, clawbackList, clawbackAction, runAlerts, getSettings, saveSettings, evaluate, cfg, DEFAULTS };
+module.exports = { rates, eligible, submit, listMine, getMine, staffList, staffGet, approve, reject, pay, getFacts, setFacts, clawbackList, clawbackAction, runAlerts, getSettings, saveSettings, evaluate, cfg, DEFAULTS };

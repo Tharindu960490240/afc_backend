@@ -20,3 +20,15 @@ Staff send the enquiry from the agent record; agents answer on **Monitoring enqu
 Standard notice: 10 working days (editable), agent keeps access until the end date, then the daily job ends the agreement.
 Immediate termination: needs the CEO or an administrator; the requester cannot approve their own; sign-in stops at once; PRISMS/ASQAnet tasks are created; records are soft-deleted and kept 7 years.
 Daily job additions: commission day-35 alert, enquiry reminders, due terminations.
+
+## Commission rates per agent and over time (migration 034, added 14 Dec 2026)
+AFC said commission is not the same for every agent, nor for the same agent every time. Schedule 1 of the Education Agent Agreement V3.2 has three rates, left blank for each agreement: **Onshore VET**, **ELICOS** and **Offshore**. The portal now holds all three for each agent, with dates.
+
+- Where: agent record > **Commission rates** tab, and Commission > **Agent rates** (all agents at a glance). Director, CEO and administrator can set rates. All other staff can read them. Agents see their own current rates on My commission.
+- Each rate has a start date and an optional end date. Adding a rate closes the one running before it (the day before). Rates are never edited or deleted. A mistake can be cancelled with a reason, but not once an invoice used the rate. Every change is audited.
+- Which rate applies to a student: the one in force on the student's **CoE date** (start date if there is no CoE date). A rate change never reaches back to students already enrolled (Schedule 1, clause (c)).
+- Order of lookup: the agent's own dated rate, then the rate recorded with the agreement (old VET and ELICOS fields on the agent), then AFC's standard rate in Commission > Rules and rates. The **standard offshore rate starts empty**: until AFC sets an offshore rate (for the agent or as the standard) an offshore student's invoice cannot be sent, and the agent is told to contact AFC.
+- Each invoice records the rate, the type (Onshore VET, ELICOS or Offshore), where the rate came from and the date used. Approval uses that saved rate, so changing a rate later never changes an invoice already sent.
+- Onshore or offshore (VET only): staff can set it on the invoice screen (Confirmed facts). Otherwise the application decides: studying with another provider in Australia, an Australian address or a visa already held means onshore. No visa and no Australian address means offshore. If the application does not say, the student is treated as onshore. ELICOS students always use the ELICOS rate.
+
+To confirm with AFC: that the CoE date is the right date to pick the rate; who may set rates (now Director, CEO, administrator); how offshore is decided; and the offshore standard rate if there is one.

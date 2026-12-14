@@ -340,3 +340,117 @@ test("termination: texts are editable by admin only", async () => {
   assert.equal((await get("/api/lifecycle/terminations/config", "marketing")).status, 200);
   await put("/api/lifecycle/terminations/config", "admin", { notice_working_days: 10 });
 });
+
+// ---------------------------------------------------------------- commission rates that differ per agent and over time (Schedule 1)
+const RATES = (id) => `/api/commission/staff/rates/${id}`;
+test("rates: the Director, CEO or admin set them; other staff and agents cannot", async () => {
+  const body = { category: "onshore_vet", rate_pct: 40, effective_from: "2026-01-01" };
+  assert.equal((await post(RATES(A.one.id), "accounts", body)).status, 403);
+  assert.equal((await post(RATES(A.one.id), "marketing", body)).status, 403);
+  assert.equal((await post(RATES(A.one.id), "one", body)).status, 403);
+  assert.equal((await post(RATES(A.one.id), "director", { ...body, rate_pct: 120 })).status, 400);
+  const ok = await post(RATES(A.one.id), "director", { ...body, agreement_ref: "EAA 2026" });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal((await get(RATES(A.one.id), "accounts")).status, 200);
+  assert.equal((await get(RATES(A.one.id), "accounts")).body.data.can_edit, false);
+  assert.equal((await get(RATES(A.one.id), "one")).status, 403);
+});
+
+test("rates: a new rate closes the one before it, and a clashing start date is refused", async () => {
+  const r = await post(RATES(A.one.id), "ceo", { category: "onshore_vet", rate_pct: 32, effective_from: "2026-07-01" });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const rows = (await get(RATES(A.one.id), "admin")).body.data.rates.filter((x) => x.category === "onshore_vet");
+  const first = rows.find((x) => x.rate_pct === 40);
+  assert.equal(first.effective_to, "2026-06-30");
+  assert.equal(rows.find((x) => x.rate_pct === 32).effective_to, null);
+  assert.equal((await post(RATES(A.one.id), "ceo", { category: "onshore_vet", rate_pct: 20, effective_from: "2026-01-01" })).status, 409);
+  const log = await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action = 'commission.rate_added'");
+  assert.ok(log.rows[0].n >= 2);
+});
+
+test("rates: the rate in force on the CoE date is used, so the same agent can have different rates for different students", async () => {
+  const early = await mkApp(A.one.id, { course: A.vet, start: "2026-03-01", coe: "COE-R1", surname: "EarlyRate" });
+  const late = await mkApp(A.one.id, { course: A.vet, start: "2026-09-01", coe: "COE-R2", surname: "LateRate" });
+  const el = (await get("/api/commission/mine/eligible", "one")).body.data;
+  const find = (n) => el.students.find((s) => s.coe_number === n);
+  assert.equal(find("COE-R1").rate_pct, 40);
+  assert.equal(find("COE-R2").rate_pct, 32);
+  assert.equal(el.rates.onshore_vet.rate, 32); // today is after 1 July 2026
+  for (const [id, coe] of [[early, "COE-R1"], [late, "COE-R2"]]) {
+    await put(`/api/commission/staff/applications/${id}/facts`, "accounts", { attendance_confirmed: true, tuition_received: 10000, tuition_received_on: day(-1) });
+    const r = await post("/api/commission/mine", "one", { application_id: id, invoice_number: `INV-${coe}`, invoice_date: day(0), tuition_claimed: 10000 });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+  }
+  const rows = (await pool.query(`SELECT coe_number, rate_pct, base_amount, rate_category, rate_source FROM commission_invoices WHERE coe_number IN ('COE-R1','COE-R2') ORDER BY coe_number`)).rows;
+  assert.deepEqual(rows.map((x) => [Number(x.rate_pct), Number(x.base_amount), x.rate_category, x.rate_source]), [[40, 4000, "onshore_vet", "agent"], [32, 3200, "onshore_vet", "agent"]]);
+});
+
+test("rates: a later rate change never alters an invoice already sent, even when it is approved afterwards", async () => {
+  const inv = (await pool.query(`SELECT id FROM commission_invoices WHERE coe_number = 'COE-R1'`)).rows[0].id;
+  await post(RATES(A.one.id), "director", { category: "onshore_vet", rate_pct: 10, effective_from: "2026-12-20" });
+  const a = await post(`/api/commission/staff/${inv}/approve`, "accounts", {});
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  const row = (await pool.query(`SELECT rate_pct, total_amount FROM commission_invoices WHERE id = $1`, [inv])).rows[0];
+  assert.equal(Number(row.rate_pct), 40);
+  assert.equal(Number(row.total_amount), 4000);
+});
+
+test("rates: a rate already used on an invoice cannot be cancelled; an unused one can, with a reason", async () => {
+  const list = (await get(RATES(A.one.id), "admin")).body.data.rates;
+  const used = list.find((x) => x.rate_pct === 40);
+  assert.equal((await post(`${RATES(A.one.id)}/${used.id}/cancel`, "director", { reason: "" })).status, 400);
+  assert.equal((await post(`${RATES(A.one.id)}/${used.id}/cancel`, "director", { reason: "Typing mistake" })).status, 409);
+  const unused = list.find((x) => x.rate_pct === 10);
+  assert.equal((await post(`${RATES(A.one.id)}/${unused.id}/cancel`, "accounts", { reason: "x" })).status, 403);
+  assert.equal((await post(`${RATES(A.one.id)}/${unused.id}/cancel`, "director", { reason: "Typing mistake" })).status, 200);
+  const after = (await get("/api/commission/mine/eligible", "one")).body.data;
+  assert.equal(after.rates.onshore_vet.rate, 32);
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM agent_commission_rates WHERE id = $1`, [unused.id])).rows[0].n, 1);
+  await assert.rejects(pool.query(`DELETE FROM agent_commission_rates WHERE id = $1`, [unused.id]));
+});
+
+test("rates: another agent has their own rates, and offshore has no rate until AFC sets one", async () => {
+  A.three = await mkAgent("Rates Test Agency");
+  T.three = await login(A.three.email);
+  const other = (await get("/api/commission/mine/eligible", "three")).body.data;
+  assert.equal(other.rates.onshore_vet.rate, 35); // AFC's standard rate
+  assert.equal(other.rates.onshore_vet.source, "standard");
+  assert.equal(other.rates.offshore.rate, null);
+  const off = await mkApp(A.three.id, { course: A.vet, start: "2026-03-01", coe: "COE-OFF", surname: "Offshore" });
+  await pool.query(`UPDATE student_applications SET data = $2 WHERE id = $1`, [off, JSON.stringify({ visa: { holds_visa: false } })]);
+  await put(`/api/commission/staff/applications/${off}/facts`, "accounts", { attendance_confirmed: true, tuition_received: 8000, tuition_received_on: day(-1) });
+  const blocked = await post("/api/commission/mine", "three", { application_id: off, invoice_number: "INV-OFF", invoice_date: day(0), tuition_claimed: 8000 });
+  assert.equal(blocked.status, 409);
+  assert.ok(/not set/i.test(blocked.body.message || ""), JSON.stringify(blocked.body));
+  await post(RATES(A.three.id), "director", { category: "offshore", rate_pct: 25, effective_from: "2026-01-01" });
+  const sent = await post("/api/commission/mine", "three", { application_id: off, invoice_number: "INV-OFF", invoice_date: day(0), tuition_claimed: 8000 });
+  assert.equal(sent.status, 201, JSON.stringify(sent.body));
+  const row = (await pool.query(`SELECT rate_pct, base_amount, rate_category FROM commission_invoices WHERE coe_number = 'COE-OFF'`)).rows[0];
+  assert.deepEqual([Number(row.rate_pct), Number(row.base_amount), row.rate_category], [25, 2000, "offshore"]);
+});
+
+test("rates: ELICOS follows the agent's ELICOS rate, and staff can mark a student onshore or offshore", async () => {
+  await post(RATES(A.three.id), "ceo", { category: "elicos", rate_pct: 18, effective_from: "2026-01-01" });
+  const el = await mkApp(A.three.id, { course: A.short, start: "2026-04-01", coe: "COE-EL", surname: "Elicos" });
+  const e = (await get("/api/commission/mine/eligible", "three")).body.data.students.find((s) => s.coe_number === "COE-EL");
+  assert.equal(e.rate_pct, 18);
+  const vet = await mkApp(A.three.id, { course: A.vet, start: "2026-04-01", coe: "COE-LOC", surname: "Loc" });
+  const before = (await get("/api/commission/mine/eligible", "three")).body.data.students.find((s) => s.coe_number === "COE-LOC");
+  assert.equal(before.rate_pct, 35); // nothing on the application: treated as onshore
+  const set = await put(`/api/commission/staff/applications/${vet}/facts`, "accounts", { location_override: "offshore" });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  const after = (await get("/api/commission/mine/eligible", "three")).body.data.students.find((s) => s.coe_number === "COE-LOC");
+  assert.equal(after.rate_pct, 25);
+  assert.equal(after.rate_label, "Offshore");
+});
+
+test("rates: the overview lists every agent, and the standard offshore rate is editable by admin", async () => {
+  const ov = await get("/api/commission/staff/rates", "marketing");
+  assert.equal(ov.status, 200);
+  assert.ok(ov.body.data.find((x) => x.legal_name === "Alpha Education").rates.onshore_vet.rate === 32);
+  const cur = (await get("/api/commission/staff/settings", "admin")).body.data;
+  const r = await put("/api/commission/staff/settings", "admin", { ...cur, offshore_pct: 22 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await get("/api/commission/mine/eligible", "one")).body.data.rates.offshore.rate, 22); // Alpha has no offshore rate of its own
+  await put("/api/commission/staff/settings", "admin", { ...cur, offshore_pct: null });
+});
