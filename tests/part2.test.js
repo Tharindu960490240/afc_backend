@@ -2001,3 +2001,55 @@ test("student applications: intake dates limit the start date when AFC sets them
   await put("/api/student-applications/settings", "admin", { ...settings, email_text: {}, intake_dates: {} });
   await put("/api/student-applications/settings", "admin", { ...settings, intake_dates: {} });
 });
+
+test("student applications: AFC's stage names, in-portal alerts, alternate offer, alert address and the VoE rule", async () => {
+  const ag = await agentWithLogin("Student Stage One", "a@studentstage1.in", "active");
+  await finishModules(ag);
+  const pp = (await ag.as("GET", "/api/agent-application/online-induction")).body.data.pp;
+  await ag.as("POST", "/api/agent-application/online-induction/acknowledge", { version_id: pp.id });
+  await post(`/api/coms/agents/${ag.D}/inductions`, "marketing", { outcome: "held", online_confirmation: true });
+  const cfg = (await ag.as("GET", "/api/student-applications/config")).body.data;
+  const course = cfg.courses.find((c) => c.code === "BSB50420");
+  const mel = cfg.campuses.find((c) => c.name === "Melbourne");
+  const id = (await ag.as("POST", "/api/student-applications")).body.data.id;
+  const form = fullForm(course.id, mel.id);
+  form.student = { ...form.student, given_names: "Stagea" };
+  await ag.as("PUT", `/api/student-applications/${id}`, { data: form });
+  for (const t of cfg.doc_types.filter((x) => x.required)) await ag.as("POST", `/api/student-applications/${id}/documents`, { kind: t.key, file: pdf() });
+  assert.equal((await ag.as("POST", `/api/student-applications/${id}/submit`)).status, 200);
+
+  // AFC's stage names, and an alert in the portal as well as the email
+  assert.equal((await ag.as("GET", `/api/student-applications/${id}`)).body.data.stage.label, "Received");
+  let n = (await ag.as("GET", "/api/notifications")).body.data;
+  assert.equal(n.unread, 1);
+  assert.match(n.items[0].title, /Received/);
+  assert.equal((await ag.as("POST", `/api/notifications/${n.items[0].id}/read`)).body.data.unread, 0);
+  await post(`/api/student-applications/staff/${id}/start-review`, "admissions");
+  assert.equal((await ag.as("GET", "/api/student-applications")).body.data.find((r) => r.id === id).stage.label, "Under review");
+
+  // alternate offer needs a note about what is offered instead; the agent sees it
+  const noNote = await post(`/api/student-applications/staff/${id}/decision`, "admissions", { decision: "alternate_offer" });
+  assert.equal(noNote.status, 400);
+  const ok = await post(`/api/student-applications/staff/${id}/decision`, "admissions", { decision: "alternate_offer", reason: "BSB60420 at Launceston instead" });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal((await ag.as("GET", `/api/student-applications/${id}`)).body.data.stage.label, "Alternate offer");
+  n = (await ag.as("GET", "/api/notifications")).body.data;
+  assert.ok(n.items.some((x) => /Alternate offer/.test(x.title)) && n.unread >= 1);
+  assert.equal((await ag.as("POST", "/api/notifications/all/read")).body.data.unread, 0);
+  // nobody else sees these alerts
+  assert.equal((await get("/api/notifications", "admin")).body.data.items.filter((x) => /Alternate offer/.test(x.title)).length, 0);
+
+  // AFC's alert address is a setting with AFC's default
+  const st = (await get("/api/student-applications/settings", "admin")).body.data;
+  assert.equal(st.settings.alert_email, "admissions@afcollege.edu.au");
+
+  // VoE instead of CoE for a student who holds a visa other than a student visa
+  const rule = async () => (await get(`/api/student-applications/staff/${id}`, "admin")).body.data.document_rule;
+  assert.equal((await rule()).document, "coe");
+  await pool.query(`UPDATE student_applications SET data = jsonb_set(data, '{visa}', '{"holds_visa": true, "type": "Visitor (600)"}'::jsonb) WHERE id = $1`, [id]);
+  const r2 = await rule();
+  assert.equal(r2.document, "voe");
+  assert.match(r2.reason, /Verification of Enrolment/);
+  await pool.query(`UPDATE student_applications SET data = jsonb_set(data, '{visa}', '{"holds_visa": true, "type": "Student visa (subclass 500)"}'::jsonb) WHERE id = $1`, [id]);
+  assert.equal((await rule()).document, "coe");
+});

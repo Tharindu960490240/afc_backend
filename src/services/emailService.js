@@ -550,13 +550,13 @@ function sendStudentAppInfoRequest({ to, firstName, ref, studentName, note, docs
     action: { text: "Update the application", url: link },
   });
 }
-function sendStudentAppDecision({ to, firstName, ref, studentName, offered, reason, link, custom }) {
+function sendStudentAppDecision({ to, firstName, ref, studentName, offered, alternate, reason, link, custom }) {
   const t = stu.pick(offered ? "decision_offer" : "decision_not_offered", custom, { first_name: firstName, ref, student_name: studentName, reason: String(reason || "").trim() });
   return deliver(to, t.subject, {
     preheader: offered ? `AFC will issue a Letter of Offer for ${studentName}.` : `AFC cannot offer ${studentName} a place.`,
     title: t.title,
     greeting: `Hello ${firstName},`,
-    paragraphs: t.paragraphs,
+    paragraphs: alternate && reason ? [...t.paragraphs, `AFC is offering a different option for this student: ${reason}`] : t.paragraphs,
     action: { text: "Open the application", url: link },
   });
 }

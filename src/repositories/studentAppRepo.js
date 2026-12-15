@@ -6,7 +6,7 @@ const COLS = `a.id, a.ref_no, a.agent_id, a.created_by, a.status, a.decision, a.
   a.course_id, a.campus_id, ${ISO("a.commencement_date")} AS commencement_date, a.student_given_names, a.student_surname, a.student_email,
   ${ISO("a.date_of_birth")} AS date_of_birth, a.nationality, ${ISO("a.docs_received_on")} AS docs_received_on,
   a.submitted_at, a.payment_confirmed_at, a.payment_note, a.coe_number, ${ISO("a.coe_issued_on")} AS coe_issued_on, a.coe_file_id, a.voe_issued_at, a.voe_file_id, a.student_number, a.late_submission, a.possible_duplicate, a.needs_transfer_review, a.wants_credit, ${ISO("a.assessment_due")} AS assessment_due,
-  a.created_at, a.updated_at,
+  a.created_at, a.updated_at, EXISTS (SELECT 1 FROM letters_of_offer l WHERE l.application_id = a.id AND l.status = 'issued') AS letter_issued,
   ag.legal_name AS agent_name, c.code AS course_code, c.name AS course_name, c.specialisation AS course_specialisation, k.name AS campus_name`;
 const FROM = `FROM student_applications a JOIN agents ag ON ag.id = a.agent_id
   LEFT JOIN courses c ON c.id = a.course_id LEFT JOIN campuses k ON k.id = a.campus_id`;

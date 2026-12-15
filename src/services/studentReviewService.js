@@ -11,6 +11,7 @@ const agentRepo = require("../repositories/comsAgentRepo");
 const audit = require("../repositories/auditRepo");
 const calendar = require("./calendarService");
 const email = require("./emailService");
+const notes = require("./notificationService");
 const main = require("./studentApplicationService");
 
 const S = APP_STATUS;
@@ -65,7 +66,7 @@ async function stage(app, actor) {
   const cfg = await main.config();
   const ls = require("./studentLetterService");
   const draft = Boolean(letter && letter.status === "draft");
-  const offered = app.status === S.DECISION_MADE && app.decision === "offer";
+  const offered = app.status === S.DECISION_MADE && ["offer", "alternate_offer"].includes(app.decision);
   const can = (perm) => APP_PERMS[perm].includes(actor.role);
   return {
     letter: letter || null,
@@ -97,8 +98,9 @@ const agentPeople = async (app) => {
   const user = app.created_by && (await taskRepo.userById(app.created_by));
   return { agent, user };
 };
-async function tellAgent(app, fn, payload) {
+async function tellAgent(app, fn, payload, title) {
   const { user } = await agentPeople(app);
+  if (user) await notes.notify(user.id, { title: `${app.ref_no}: ${title || "Update"}`, body: payload.note || payload.reason || null, link: `/agent/applications/${app.id}`, kind: "application", entityType: "student_application", entityId: app.id });
   const custom = (await main.config()).email_text;
   if (user) fn({ to: user.email, firstName: user.first_name, ref: app.ref_no, studentName: `${app.student_given_names || ""} ${app.student_surname || ""}`.trim(), custom, ...payload, link: `${env.frontendUrl}/agent/applications/${app.id}` });
 }
@@ -159,7 +161,7 @@ async function requestInfo(actor, id, { note }, ctx) {
   if (!OPEN.includes(app.status)) throw new AppError(409, "Information can only be requested while the application is being assessed.");
   const docs = (await repo.docs(id)).filter((d) => d.status === "needs_update").map((d) => d.label || d.kind);
   await move(actor, app, S.INFO_REQUESTED, { note: note.trim(), action: "student_application.info_requested", ctx });
-  await tellAgent(app, email.sendStudentAppInfoRequest, { note: note.trim(), docs });
+  await tellAgent(app, email.sendStudentAppInfoRequest, { note: note.trim(), docs }, "Additional information requested");
   return detail(actor, id);
 }
 
@@ -167,11 +169,11 @@ async function decide(actor, id, { decision, reason }, ctx) {
   need(actor, "assess");
   const app = await load(id);
   if (!OPEN.includes(app.status)) throw new AppError(409, "A decision can only be recorded while the application is being assessed.");
-  if (decision === "not_offered" && !(reason || "").trim()) throw fieldError("reason", "Give the agent a reason");
+  if (decision !== "offer" && !(reason || "").trim()) throw fieldError("reason", decision === "alternate_offer" ? "Say what is being offered instead" : "Give the agent a reason");
   const docs = await repo.docs(id);
-  if (decision === "offer" && docs.some((d) => d.status === "needs_update")) throw fieldError("decision", "A document is still marked as needing an update");
-  await move(actor, app, S.DECISION_MADE, { note: decision === "offer" ? "Decision: offer" : `Decision: not offered. ${reason.trim()}`, decision, reason: reason && reason.trim(), action: "student_application.decided", ctx, extra: { reason } });
-  await tellAgent(app, email.sendStudentAppDecision, { offered: decision === "offer", reason: reason && reason.trim() });
+  if (decision !== "not_offered" && docs.some((d) => d.status === "needs_update")) throw fieldError("decision", "A document is still marked as needing an update");
+  await move(actor, app, S.DECISION_MADE, { note: decision === "offer" ? "Decision: offer" : decision === "alternate_offer" ? `Decision: alternate offer. ${reason.trim()}` : `Decision: not offered. ${reason.trim()}`, decision, reason: reason && reason.trim(), action: "student_application.decided", ctx, extra: { reason } });
+  await tellAgent(app, email.sendStudentAppDecision, { offered: decision !== "not_offered", alternate: decision === "alternate_offer", reason: reason && reason.trim() }, decision === "alternate_offer" ? "Alternate offer" : decision === "offer" ? "Approved" : "Rejected");
   return detail(actor, id);
 }
 
@@ -202,7 +204,8 @@ async function runDraftReminders() {
 
 // Daily: the day-4 alert. When one working day is left and nothing is decided, the managers are told once.
 async function runAlerts() {
-  const custom = (await main.config()).email_text;
+  const cfg2 = await main.config();
+  const custom = cfg2.email_text;
   const managers = await (async () => {
     const d = await taskRepo.usersWithRoles([ROLES.DIRECTOR]);
     return d.length ? d : taskRepo.usersWithRoles([ROLES.ADMIN]);
@@ -214,6 +217,8 @@ async function runAlerts() {
     for (const u of managers) {
       email.sendStudentAppDueAlert({ custom, to: u.email, firstName: u.first_name, ref: a.ref_no, studentName: `${a.student_given_names} ${a.student_surname}`, agentName: a.agent_name, dueText: niceDate(a.assessment_due), link: `${env.frontendUrl}/coms/applications/${a.id}` });
     }
+    const alertTo = String(cfg2.alert_email || "").trim().toLowerCase();
+    if (alertTo && !managers.some((u) => u.email.toLowerCase() === alertTo)) email.sendStudentAppDueAlert({ custom, to: alertTo, firstName: "Admissions", ref: a.ref_no, studentName: `${a.student_given_names} ${a.student_surname}`, agentName: a.agent_name, dueText: niceDate(a.assessment_due), link: `${env.frontendUrl}/coms/applications/${a.id}` });
     await repo.markAlerted(a.id);
     n++;
   }

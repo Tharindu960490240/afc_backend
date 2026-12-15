@@ -15,6 +15,7 @@ router.use("/courses", require("./courseRoutes"));
 router.use("/student-applications", require("./studentApplicationRoutes"));
 router.use("/reports", require("./reportRoutes"));
 const p78 = require("./phase78Routes");
+router.use("/notifications", require("./notificationRoutes"));
 router.use("/commission", p78.commission);
 router.use("/bonus", p78.bonus);
 router.use("/portfolio", p78.portfolio);

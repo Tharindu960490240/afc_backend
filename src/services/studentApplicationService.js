@@ -13,13 +13,14 @@ const audit = require("../repositories/auditRepo");
 const storage = require("./fileStorage");
 const calendar = require("./calendarService");
 const email = require("./emailService");
+const notes = require("./notificationService");
 const induction = require("./onlineInductionService");
 const ddRepo = require("../repositories/dueDiligenceRepo");
 const v = require("../validators/studentApplication");
 
 const S = APP_STATUS;
 const EDITABLE = [S.DRAFT, S.INFO_REQUESTED];
-const DEFAULTS = { loo_template: "", loo_conditions: "", loo_signer_name: "", loo_signer_title: "", loo_accepting: "", loo_terms: "", loo_instalments: { count: 5, every_weeks: 10 }, loo_campus_locations: {}, voe_template: "", english_requirements: [], english_note: "", letters_confirmed: false, loo_open_points: [], intake_dates: {}, email_text: {}, draft_reminder_days: 7, docs_deadline_hours: 24, assessment_working_days: 5, declaration_items: [], privacy_notice: "", agent_not_signed_text: "", pre_enrolment_text: "" };
+const DEFAULTS = { loo_template: "", loo_conditions: "", loo_signer_name: "", loo_signer_title: "", loo_accepting: "", loo_terms: "", loo_instalments: { count: 5, every_weeks: 10 }, loo_campus_locations: {}, voe_template: "", english_requirements: [], english_note: "", letters_confirmed: false, loo_open_points: [], intake_dates: {}, email_text: {}, draft_reminder_days: 7, alert_email: "admissions@afcollege.edu.au", docs_deadline_hours: 24, assessment_working_days: 5, declaration_items: [], privacy_notice: "", agent_not_signed_text: "", pre_enrolment_text: "" };
 const fieldErrors = (errors, message = "Please check the highlighted fields.") => new AppError(400, message, { errors });
 const need = (actor, perm) => { if (!APP_PERMS[perm].includes(actor.role)) throw new AppError(403, "You do not have permission to do that."); };
 const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "item";
@@ -121,11 +122,35 @@ async function shape(app) {
     return { kind: t.key, label: t.label, status: d ? d.status : "missing" };
   });
   const outputs = await require("./studentLetterService").outputs(app);
-  return { ...app, documents: docs, history, required_documents: required, outputs, can_edit: EDITABLE.includes(app.status) };
+  return { ...app, stage: stageOf(app), document_rule: documentRule(app), documents: docs, history, required_documents: required, outputs, can_edit: EDITABLE.includes(app.status) };
+}
+
+// The stage the agent sees, in AFC's words: Received, Under review, Additional info requested, Approved / Rejected / Alternate offer,
+// Waiting for payment, CoE or VoE issued.
+function stageOf(a) {
+  if (a.status === "draft") return { key: "draft", label: "Draft" };
+  if (a.status === "withdrawn") return { key: "withdrawn", label: "Withdrawn" };
+  if (a.status === "received") return { key: "received", label: "Received" };
+  if (a.status === "under_review") return { key: "under_review", label: "Under review" };
+  if (a.status === "info_requested") return { key: "info_requested", label: "Additional info requested" };
+  if (a.status === "coe_issued") return { key: "coe_issued", label: a.voe_issued_at ? "VoE issued" : "CoE issued" };
+  if (a.decision === "not_offered") return { key: "rejected", label: "Rejected" };
+  if (a.letter_issued && !a.payment_confirmed_at) return { key: "waiting_payment", label: "Waiting for payment" };
+  if (a.payment_confirmed_at) return { key: "paid", label: "Payment received" };
+  return a.decision === "alternate_offer" ? { key: "alternate_offer", label: "Alternate offer" } : { key: "approved", label: "Approved" };
+}
+
+// AFC's rule: a student who holds a visa other than a student visa gets a Verification of Enrolment instead of a CoE.
+function documentRule(app) {
+  const v = (app.data && app.data.visa) || {};
+  if (v.holds_visa === true && String(v.type || "").trim() && !/student|subclass\s*500|\b500\b/i.test(String(v.type))) {
+    return { document: "voe", reason: `The student holds a ${v.type} visa, which is not a student visa, so AFC issues a Verification of Enrolment instead of a CoE.` };
+  }
+  return { document: "coe", reason: null };
 }
 
 const summaryRow = (a) => ({
-  id: a.id, ref_no: a.ref_no, status: a.status, student: studentName(a), course: courseTitle(a), campus: a.campus_name,
+  id: a.id, ref_no: a.ref_no, status: a.status, stage: stageOf(a), student: studentName(a), course: courseTitle(a), campus: a.campus_name,
   commencement_date: a.commencement_date, submitted_at: a.submitted_at, assessment_due: a.assessment_due, decision: a.decision, created_at: a.created_at, updated_at: a.updated_at,
 });
 
@@ -314,7 +339,10 @@ async function notifySubmitted(app, agent, user) {
   if (app.possible_duplicate) flags.push("this student may already have another application (same passport number, or same name and date of birth)");
   let staff = await taskRepo.usersWithRoles([ROLES.ADMISSIONS]);
   if (!staff.length) staff = await taskRepo.usersWithRoles([ROLES.DIRECTOR, ROLES.ADMIN]);
-  for (const u of staff) email.sendStudentAppToStaff({ ...base, to: u.email, firstName: u.first_name, flags, link: `${env.frontendUrl}/coms/applications/${app.id}` });
+  const alert = String((await config()).alert_email || "").trim().toLowerCase();
+  for (const u of staff) if (u.email.toLowerCase() !== alert) email.sendStudentAppToStaff({ ...base, to: u.email, firstName: u.first_name, flags, link: `${env.frontendUrl}/coms/applications/${app.id}` });
+  if (alert) email.sendStudentAppToStaff({ ...base, to: alert, firstName: "Admissions", flags, link: `${env.frontendUrl}/coms/applications/${app.id}` });
+  await notes.notify(user.id, { title: `${app.ref_no}: Received`, body: `AFC has received the application for ${studentName(app)}.`, link: `/agent/applications/${app.id}`, kind: "application", entityType: "student_application", entityId: app.id });
 }
 
 // ---------- downloadable forms (for agents and staff) ----------
@@ -329,7 +357,7 @@ async function openForm(actor, formId, ctx) {
 async function adminGet(actor) {
   need(actor, "settings");
   const [cfg, types, forms] = await Promise.all([config(), repo.docTypes(), repo.forms({ activeOnly: false })]);
-  return { settings: Object.fromEntries(["declaration_items", "privacy_notice", "agent_not_signed_text", "pre_enrolment_text", "docs_deadline_hours", "assessment_working_days", "loo_template", "loo_conditions", "loo_signer_name", "loo_signer_title", "loo_accepting", "loo_terms", "loo_instalments", "loo_campus_locations", "voe_template", "english_requirements", "english_note", "letters_confirmed", "loo_open_points", "intake_dates", "email_text", "draft_reminder_days"].map((k) => [k, cfg[k]])), email_defaults: require("./studentEmailText").DEFAULTS, doc_types: types, forms };
+  return { settings: Object.fromEntries(["declaration_items", "privacy_notice", "agent_not_signed_text", "pre_enrolment_text", "docs_deadline_hours", "assessment_working_days", "loo_template", "loo_conditions", "loo_signer_name", "loo_signer_title", "loo_accepting", "loo_terms", "loo_instalments", "loo_campus_locations", "voe_template", "english_requirements", "english_note", "letters_confirmed", "loo_open_points", "intake_dates", "email_text", "draft_reminder_days", "alert_email"].map((k) => [k, cfg[k]])), email_defaults: require("./studentEmailText").DEFAULTS, doc_types: types, forms };
 }
 async function adminSaveSettings(actor, body, ctx) {
   need(actor, "settings");
@@ -384,7 +412,7 @@ async function adminToggleForm(actor, formId, { active }, ctx) {
   return adminGet(actor);
 }
 
-module.exports = {
+module.exports = { stageOf, documentRule,
   config, englishCheck, clean, filingName, studentName, courseTitle,
   formConfig, listMine, getMine, createDraft, saveDraft, discard, addDocument, removeDocument, openDocument, submit, openForm,
   adminGet, adminSaveSettings, adminSaveDocTypes, adminUploadForm, adminToggleForm, summaryRow, shape, problems,

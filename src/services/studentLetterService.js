@@ -14,6 +14,7 @@ const taskRepo = require("../repositories/taskRepo");
 const storage = require("./fileStorage");
 const calendar = require("./calendarService");
 const email = require("./emailService");
+const notes = require("./notificationService");
 const pdf = require("./studentLetterPdf");
 const college = require("../emails/college");
 const offerPdf = require("./studentOfferPdf");
@@ -164,7 +165,7 @@ function offerData(app, l, cfg, crs) {
 async function prepareLetter(actor, id, ctx) {
   need(actor, "letter");
   const app = await load(id);
-  if (app.status !== S.DECISION_MADE || app.decision !== "offer") throw new AppError(409, "A Letter of Offer can only be prepared after the decision is to offer a place.");
+  if (app.status !== S.DECISION_MADE || !["offer", "alternate_offer"].includes(app.decision)) throw new AppError(409, "A Letter of Offer can only be prepared after the decision is to offer a place.");
   if (await repo.liveLetter(id)) throw new AppError(409, "There is already a letter for this application.");
   const cfg = await main.config();
   const c = await course(app);
@@ -276,7 +277,7 @@ const dmy = (d) => (d ? `${String(d).slice(8, 10)}/${String(d).slice(5, 7)}/${St
 async function issueVoe(actor, id, body, ctx) {
   need(actor, "recordCoe");
   const app = await load(id);
-  if (app.status !== S.DECISION_MADE || app.decision !== "offer" || !app.payment_confirmed_at) throw new AppError(409, "A Verification of Enrolment can be issued once payment has been confirmed.");
+  if (app.status !== S.DECISION_MADE || !["offer", "alternate_offer"].includes(app.decision) || !app.payment_confirmed_at) throw new AppError(409, "A Verification of Enrolment can be issued once payment has been confirmed.");
   if (app.coe_number) throw new AppError(409, "A CoE has been recorded for this student. A Verification of Enrolment is only for students who do not need a CoE.");
   if (app.voe_issued_at) throw new AppError(409, "The Verification of Enrolment has already been issued.");
   const cfg = await main.config();
@@ -317,6 +318,7 @@ async function issueVoe(actor, id, body, ctx) {
 async function tellAgent(app, subject, message) {
   const user = app.created_by && (await taskRepo.userById(app.created_by));
   if (!user) return;
+  await notes.notify(user.id, { title: `${app.ref_no}: ${subject}`, body: message, link: `/agent/applications/${app.id}`, kind: "application", entityType: "student_application", entityId: app.id });
   email.sendStudentAppUpdate({ to: user.email, firstName: user.first_name, ref: app.ref_no, studentName: main.studentName(app), subject, message, link: `${env.frontendUrl}/agent/applications/${app.id}` });
 }
 

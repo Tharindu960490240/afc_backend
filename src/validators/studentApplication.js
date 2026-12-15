@@ -167,6 +167,7 @@ const settingsBody = z.object({
   email_text: z.partialRecord(z.enum(["received_agent", "received_student", "to_staff", "info_request", "decision_offer", "decision_not_offered", "due_alert", "ready_for_coe", "draft_reminder"]),
     z.object({ title: z.string().trim().max(150).optional(), subject: z.string().trim().max(200).optional(), body: z.string().trim().max(4000).optional() }).strict()).optional(),
   draft_reminder_days: z.coerce.number().int().min(0).max(90).optional(),
+  alert_email: z.union([z.string().trim().toLowerCase().email("Enter a valid email address"), z.literal("")]).optional(),
   intake_dates: z.record(z.string().max(100), z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date")).max(60)).optional(),
 }).strict();
 const docTypesBody = z.object({
@@ -185,7 +186,7 @@ const voeBody = z.object({ student_id: z.string().trim().min(3, "Enter the stude
 const noteBody = z.object({ body: z.string().trim().min(2, "Write a note").max(3000) }).strict();
 const docReviewBody = z.object({ status: z.enum(["accepted", "needs_update"]), note: z.string().trim().max(1000).optional() }).strict();
 const infoBody = z.object({ note: z.string().trim().min(5, "Tell the agent what you need").max(3000) }).strict();
-const decisionBody = z.object({ decision: z.enum(["offer", "not_offered"]), reason: z.string().trim().max(3000).optional() }).strict();
+const decisionBody = z.object({ decision: z.enum(["offer", "alternate_offer", "not_offered"]), reason: z.string().trim().max(3000).optional() }).strict();
 const withdrawBody = z.object({ reason: z.string().trim().min(3, "Give a reason").max(1000) }).strict();
 
 const money = z.preprocess(blank, z.coerce.number().min(0).max(1000000).optional());
