@@ -27,6 +27,7 @@ const logoAttachments = () =>
     : [{ filename: "afc-logo.png", path: path.join(__dirname, "..", "emails", "assets", "afc-logo.png"), cid: LOGO_CID }];
 
 async function send({ to, subject, html, text, files }) {
+  if (env.email.mode === "off") return; // nothing is sent or printed (used when loading sample data)
   if (env.email.mode === "brevo") {
     // HTTPS API: works on hosts such as Vercel where outgoing SMTP is blocked. The logo must come from LOGO_URL.
     const res = await fetch("https://api.brevo.com/v3/smtp/email", {

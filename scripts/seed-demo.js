@@ -235,11 +235,17 @@ async function main() {
     let portalId = null;
     if (a.login) {
       const email = "director." + a.email;
-      portalId = (await pool.query(
-        `INSERT INTO users (email, password_hash, first_name, last_name, role, status, consent_at) VALUES ($1,$2,'Demo',$3,'agent','active',now()) RETURNING id`,
-        [email, hash, a.name.replace("Demo - ", "").split(" ")[0]])).rows[0].id;
-      await pool.query(`INSERT INTO agent_profiles (user_id, agency_name, business_number, country, registered_via, email_verified_at, decided_by, decided_at) VALUES ($1,$2,$3,$4,'website',now(),$5,now())`,
-        [portalId, a.name.replace("Demo - ", ""), String(10000000000 + a.n * 104729), a.country, director]);
+      // an existing login with this email is reused and left exactly as it is
+      portalId = (await pool.query("SELECT id FROM users WHERE lower(email) = lower($1)", [email])).rows[0]?.id || null;
+      if (!portalId) {
+        portalId = (await pool.query(
+          `INSERT INTO users (email, password_hash, first_name, last_name, role, status, consent_at) VALUES ($1,$2,'Demo',$3,'agent','active',now()) RETURNING id`,
+          [email, hash, a.name.replace("Demo - ", "").split(" ")[0]])).rows[0].id;
+      }
+      if (!(await pool.query("SELECT 1 FROM agent_profiles WHERE user_id = $1", [portalId])).rowCount) {
+        await pool.query(`INSERT INTO agent_profiles (user_id, agency_name, business_number, country, registered_via, email_verified_at, decided_by, decided_at) VALUES ($1,$2,$3,$4,'website',now(),$5,now())`,
+          [portalId, a.name.replace("Demo - ", ""), String(10000000000 + a.n * 104729), a.country, director]);
+      }
       await pool.query("UPDATE agent_persons SET portal_user_id = $2 WHERE agent_id = $1 AND is_primary_contact", [id, portalId]);
       logins.push(`${email}  (${a.name.replace("Demo - ", "")}, ${a.status})`);
     }
@@ -417,6 +423,8 @@ async function main() {
   if (bulk) console.log(`Added bulk demo data (inductions, communications, leads, training, monitoring, broadcasts, tasks) for ${bulk} agents.`);
   const demoApps = await require("./seed-demo-applications").seed().catch((e) => { console.log("Could not add the demo student applications:", e.message); return 0; });
   if (demoApps) console.log(`Added ${demoApps} demo student applications.`);
+  const money = await require("./seed-demo-commission").seed().catch((e) => { console.log("Could not add the demo commission data:", e.message); return null; });
+  if (money) console.log(`Added commission data: ${money.rates} agent rates, ${money.invoices} invoices, ${money.clawbacks} clawback(s), ${money.portfolio} portfolio students.`);
   console.log(`Added ${added} demo agents. Their emails end in @demo.example. Remove with: npm run seed:demo -- --remove`);
   console.log(`\nDemo logins (password ${DEMO_PASSWORD}):`);
   for (const [role, , , email] of STAFF) console.log(`  ${email}  (${role})`);
